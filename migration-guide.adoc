@@ -473,6 +473,15 @@ Element collections are unaffected: a null element of an `@ElementCollection` li
 and such lists still load back without it.
 
 
+[[nullable-key-pagination-ordering]]
+=== Null ordering in key-based pagination
+
+For nullable sort keys, key-based pagination now uses the same null ordering for the page boundary
+as for sorting: explicit `NULLS FIRST` or `NULLS LAST`, then the configured default, or the dialect
+default for the sort direction. Results around a boundary containing null keys may differ from earlier
+versions, which could skip rows at that boundary. Use explicit null ordering when the position of nulls
+must be consistent across dialects.
+
 // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 // XSD changes
 // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
