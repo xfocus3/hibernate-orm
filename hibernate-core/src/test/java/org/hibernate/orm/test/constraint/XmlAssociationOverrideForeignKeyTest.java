@@ -31,24 +31,24 @@ class XmlAssociationOverrideForeignKeyTest {
 	void absentForeignKeyUsesConfiguredDefault() {
 		final String mapping = """
 				<entity-mappings xmlns="https://www.hibernate.org/xsd/orm/mapping" version="8.0">
-				    <entity class="%s">
-				        <association-override name="target">
-				            <join-column name="id"/>
-				        </association-override>
-				    </entity>
-				    <entity class="%s">
-				        <association-override name="target">
-				            <join-column name="id"/>
-				            <foreign-key constraint-mode="CONSTRAINT"/>
-				        </association-override>
-				    </entity>
-				    <entity class="%s">
-				        <association-override name="target">
-				            <join-column name="id">
-				                <foreign-key name="fk_xml_override"/>
-				            </join-column>
-				        </association-override>
-				    </entity>
+					<entity class="%s">
+						<association-override name="target">
+							<join-column name="id"/>
+						</association-override>
+					</entity>
+					<entity class="%s">
+						<association-override name="target">
+							<join-column name="id"/>
+							<foreign-key constraint-mode="CONSTRAINT"/>
+						</association-override>
+					</entity>
+					<entity class="%s">
+						<association-override name="target">
+							<join-column name="id">
+								<foreign-key name="fk_xml_override"/>
+							</join-column>
+						</association-override>
+					</entity>
 				</entity-mappings>
 				""".formatted( Omitted.class.getName(), Explicit.class.getName(), Named.class.getName() );
 
