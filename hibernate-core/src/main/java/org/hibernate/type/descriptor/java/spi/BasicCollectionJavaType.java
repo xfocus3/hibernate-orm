@@ -207,6 +207,7 @@ public class BasicCollectionJavaType<C extends Collection<E>, E>
 			case SORTED_SET:
 				return areEqualInIterationOrder( one, another );
 			case BAG:
+			case SET:
 				return areEqualInIterationOrder( one, another ) || haveSameOccurrences( one, another );
 			default: {
 				OUTER: for ( E e1 : one ) {
