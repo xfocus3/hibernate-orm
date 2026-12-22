@@ -2,7 +2,6 @@ package org.hibernate.orm.test.lazyonetoone;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -32,7 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 })
 @SessionFactory(useCollectingStatementInspector = true)
 class InverseOneToOneMissingLookupTest {
-	private static final Pattern RATING_FROM = Pattern.compile( "\bfrom\s+lookup_rating\b" );
 
 	@Test
 	void missingRatingWithFiveCities(SessionFactoryScope scope) {
@@ -90,10 +88,10 @@ class InverseOneToOneMissingLookupTest {
 			final var sqlQueries = inspector.getSqlQueries();
 			final long ratingLookups = sqlQueries.stream()
 					.map( sql -> sql.toLowerCase( Locale.ROOT ) )
-					.filter( sql -> RATING_FROM.matcher( sql ).find() )
+					.filter( sql -> sql.contains( "lookup_rating" ) )
 					.count();
-			assertEquals( 1L, ratingLookups, "expected one inverse rating lookup for the shared country" );
-			assertEquals( 2, sqlQueries.size(), "expected one city query and one inverse rating lookup" );
+			assertEquals( 2, sqlQueries.size(), () -> "Expected one city query and one inverse rating lookup: " + sqlQueries );
+			assertEquals( 1L, ratingLookups, () -> "Expected one inverse rating lookup for the shared country: " + sqlQueries );
 		} );
 	}
 
