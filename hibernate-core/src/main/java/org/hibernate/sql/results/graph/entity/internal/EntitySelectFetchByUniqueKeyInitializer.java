@@ -35,12 +35,14 @@ public class EntitySelectFetchByUniqueKeyInitializer
 
 	@Override
 	protected void initialize(EntitySelectFetchInitializerData data) {
-		final var processingState = data.getRowProcessingState().getJdbcValuesSourceProcessingState();
+		final var rowProcessingState = data.getRowProcessingState();
+		final var processingState = rowProcessingState.getJdbcValuesSourceProcessingState();
 		final var session = processingState.getSession();
 		final var persistenceContext = session.getPersistenceContextInternal();
 		if ( !(keyAssembler instanceof RestrictedForeignKeyResult.Assembler<?>)
 				&& ( fetchedAttribute.hasAssociationSqlRestriction()
 						|| fetchedAttribute.isAffectedByAssociationFilters( session.getLoadQueryInfluencers() ) ) ) {
+			data.lastMissingUniqueKey = null;
 			// The owner SQL could not apply the association restrictions, so the key is not
 			// resolved by the persistence context, but loaded through the association.
 			final Object instance = withFetchOptions( session,
@@ -63,6 +65,19 @@ public class EntitySelectFetchByUniqueKeyInitializer
 				);
 		data.setInstance( persistenceContext.getEntity( entityUniqueKey ) );
 		if ( data.getInstance() == null ) {
+			final boolean rememberMissing = fetchedAttribute.getCardinality() == ToOneAttributeMapping.Cardinality.ONE_TO_ONE
+					&& fetchedAttribute.isOptional()
+					&& !rowProcessingState.unwrap().isScrollResult()
+					&& !rowProcessingState.hasCallbackActions()
+					&& !(keyAssembler instanceof RestrictedForeignKeyResult.Assembler<?>)
+					&& !fetchedAttribute.isAffectedByRestrictions( session.getLoadQueryInfluencers() );
+			// Repeated rows of an ordinary result can reference the same missing inverse association.
+			if ( rememberMissing && data.lastMissingUniqueKey != null
+					&& entityUniqueKey.equals( data.lastMissingUniqueKey ) ) {
+				checkNotFound( data );
+				return;
+			}
+			data.lastMissingUniqueKey = null;
 			final Object instance =
 					withFetchOptions(
 							session,
@@ -74,12 +89,16 @@ public class EntitySelectFetchByUniqueKeyInitializer
 			data.setInstance( instance );
 			if ( instance == null ) {
 				checkNotFound( data );
+				if ( rememberMissing ) {
+					data.lastMissingUniqueKey = entityUniqueKey;
+				}
 			}
 			// If the entity was not in the persistence context but was found now,
 			// then add it to the persistence context
 			persistenceContext.addEntity( entityUniqueKey, instance );
 		}
 		if ( data.getInstance() != null ) {
+			data.lastMissingUniqueKey = null;
 			data.setInstance( persistenceContext.proxyFor( data.getInstance() ) );
 		}
 	}
