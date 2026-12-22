@@ -10,6 +10,7 @@ import org.hibernate.ObjectNotFoundException;
 import org.hibernate.annotations.NotFoundAction;
 import org.hibernate.engine.spi.EntityHolder;
 import org.hibernate.engine.spi.EntityKey;
+import org.hibernate.engine.spi.EntityUniqueKey;
 import org.hibernate.engine.spi.FetchOptions;
 import org.hibernate.engine.spi.PersistenceContext;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
@@ -56,6 +57,9 @@ public class EntitySelectFetchInitializer<Data extends EntitySelectFetchInitiali
 		// per-row state
 		protected @Nullable Object entityIdentifier;
 
+		// State retained across rows of the same result, used by unique-key select fetching.
+		protected @Nullable EntityUniqueKey lastMissingUniqueKey;
+
 		public EntitySelectFetchInitializerData(
 				EntitySelectFetchInitializer<?> initializer,
 				RowProcessingState rowProcessingState) {
@@ -68,6 +72,7 @@ public class EntitySelectFetchInitializer<Data extends EntitySelectFetchInitiali
 		public EntitySelectFetchInitializerData(EntitySelectFetchInitializerData original) {
 			super( original );
 			this.entityIdentifier = original.entityIdentifier;
+			this.lastMissingUniqueKey = original.lastMissingUniqueKey;
 		}
 	}
 
