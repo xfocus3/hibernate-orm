@@ -57,6 +57,17 @@ class BasicCollectionJavaTypeTest {
 	}
 
 	@Test
+	void equalSetsAreComparedLinearly() {
+		final var elementType = new CountingLongJavaType();
+		final BasicCollectionJavaType<Collection<Long>, Long> javaType = descriptor(
+				StandardSetSemantics.INSTANCE, elementType );
+		final var values = new LinkedHashSet<>( LongStream.range( 0, 1_000 ).boxed().toList() );
+
+		assertTrue( javaType.areEqual( values, new LinkedHashSet<>( values ) ) );
+		assertEquals( values.size(), elementType.comparisons );
+	}
+
+	@Test
 	void arraysResolveToLinearArrayDescriptor() {
 		final var elementType = new CountingLongJavaType();
 		final var registry = new TypeConfiguration().getJavaTypeRegistry();
