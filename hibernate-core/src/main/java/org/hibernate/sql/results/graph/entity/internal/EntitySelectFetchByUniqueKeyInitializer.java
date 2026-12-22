@@ -8,6 +8,9 @@ import org.hibernate.spi.NavigablePath;
 import org.hibernate.sql.results.graph.AssemblerCreationState;
 import org.hibernate.sql.results.graph.DomainResult;
 import org.hibernate.sql.results.graph.InitializerParent;
+import org.hibernate.sql.results.jdbc.spi.RowProcessingState;
+
+import jakarta.annotation.Nullable;
 
 import static org.hibernate.metamodel.mapping.internal.CurrentState.keyChangesetId;
 import static org.hibernate.internal.log.LoggingHelper.toLoggableString;
@@ -18,6 +21,17 @@ import static org.hibernate.internal.log.LoggingHelper.toLoggableString;
 public class EntitySelectFetchByUniqueKeyInitializer
 		extends EntitySelectFetchInitializer<EntitySelectFetchInitializer.EntitySelectFetchInitializerData> {
 	private final ToOneAttributeMapping fetchedAttribute;
+
+	private static final class UniqueKeyData extends EntitySelectFetchInitializerData {
+		// The last miss belongs to this result, not to the query plan or session.
+		private @Nullable EntityUniqueKey lastMissingUniqueKey;
+
+		private UniqueKeyData(
+				EntitySelectFetchByUniqueKeyInitializer initializer,
+				RowProcessingState rowProcessingState) {
+			super( initializer, rowProcessingState );
+		}
+	}
 
 	public EntitySelectFetchByUniqueKeyInitializer(
 			InitializerParent<?> parent,
@@ -34,7 +48,13 @@ public class EntitySelectFetchByUniqueKeyInitializer
 	}
 
 	@Override
+	protected EntitySelectFetchInitializerData createInitializerData(RowProcessingState rowProcessingState) {
+		return new UniqueKeyData( this, rowProcessingState );
+	}
+
+	@Override
 	protected void initialize(EntitySelectFetchInitializerData data) {
+		final var uniqueKeyData = (UniqueKeyData) data;
 		final var rowProcessingState = data.getRowProcessingState();
 		final var processingState = rowProcessingState.getJdbcValuesSourceProcessingState();
 		final var session = processingState.getSession();
@@ -42,7 +62,7 @@ public class EntitySelectFetchByUniqueKeyInitializer
 		if ( !(keyAssembler instanceof RestrictedForeignKeyResult.Assembler<?>)
 				&& ( fetchedAttribute.hasAssociationSqlRestriction()
 						|| fetchedAttribute.isAffectedByAssociationFilters( session.getLoadQueryInfluencers() ) ) ) {
-			data.lastMissingUniqueKey = null;
+			uniqueKeyData.lastMissingUniqueKey = null;
 			// The owner SQL could not apply the association restrictions, so the key is not
 			// resolved by the persistence context, but loaded through the association.
 			final Object instance = withFetchOptions( session,
@@ -72,12 +92,12 @@ public class EntitySelectFetchByUniqueKeyInitializer
 					&& !(keyAssembler instanceof RestrictedForeignKeyResult.Assembler<?>)
 					&& !fetchedAttribute.isAffectedByRestrictions( session.getLoadQueryInfluencers() );
 			// Repeated rows of an ordinary result can reference the same missing inverse association.
-			if ( rememberMissing && data.lastMissingUniqueKey != null
-					&& entityUniqueKey.equals( data.lastMissingUniqueKey ) ) {
+			if ( rememberMissing && uniqueKeyData.lastMissingUniqueKey != null
+					&& entityUniqueKey.equals( uniqueKeyData.lastMissingUniqueKey ) ) {
 				checkNotFound( data );
 				return;
 			}
-			data.lastMissingUniqueKey = null;
+			uniqueKeyData.lastMissingUniqueKey = null;
 			final Object instance =
 					withFetchOptions(
 							session,
@@ -90,7 +110,7 @@ public class EntitySelectFetchByUniqueKeyInitializer
 			if ( instance == null ) {
 				checkNotFound( data );
 				if ( rememberMissing ) {
-					data.lastMissingUniqueKey = entityUniqueKey;
+					uniqueKeyData.lastMissingUniqueKey = entityUniqueKey;
 				}
 			}
 			// If the entity was not in the persistence context but was found now,
@@ -98,7 +118,7 @@ public class EntitySelectFetchByUniqueKeyInitializer
 			persistenceContext.addEntity( entityUniqueKey, instance );
 		}
 		if ( data.getInstance() != null ) {
-			data.lastMissingUniqueKey = null;
+			uniqueKeyData.lastMissingUniqueKey = null;
 			data.setInstance( persistenceContext.proxyFor( data.getInstance() ) );
 		}
 	}
