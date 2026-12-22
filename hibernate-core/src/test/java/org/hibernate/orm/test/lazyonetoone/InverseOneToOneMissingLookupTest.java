@@ -62,7 +62,7 @@ class InverseOneToOneMissingLookupTest {
 				}
 				for ( long j = 1; j <= 2; j++ ) {
 					final var city = new City();
-					city.id = ( i - 1 ) * 2 + j;
+					city.id = ( j - 1 ) * 3 + i;
 					city.country = country;
 					session.persist( city );
 				}
@@ -76,17 +76,17 @@ class InverseOneToOneMissingLookupTest {
 					City.class
 			).setParameter( "minCountry", 1L ).getResultList();
 			assertEquals( 6, cities.size() );
-			for ( int i = 0; i < cities.size(); i += 2 ) {
-				assertSame( cities.get( i ).country, cities.get( i + 1 ).country );
+			for ( int i = 0; i < 3; i++ ) {
+				assertSame( cities.get( i ).country, cities.get( i + 3 ).country );
 			}
 			assertNull( cities.get( 0 ).country.rating );
-			assertEquals( 2L, cities.get( 2 ).country.rating.id );
-			assertNull( cities.get( 4 ).country.rating );
+			assertEquals( 2L, cities.get( 1 ).country.rating.id );
+			assertNull( cities.get( 2 ).country.rating );
 			assertEquals( 4, inspector.getSqlQueries().size(), () -> inspector.getSqlQueries().toString() );
 
 			final var rating = new Rating();
 			rating.id = 3L;
-			rating.country = cities.get( 4 ).country;
+			rating.country = cities.get( 2 ).country;
 			session.persist( rating );
 			session.flush();
 			session.clear();
