@@ -47,6 +47,59 @@ class InverseOneToOneMissingLookupTest {
 		verifyFetch( scope, 50, true );
 	}
 
+	@Test
+	void mixedCountriesAndSubsequentLoad(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			for ( long i = 1; i <= 3; i++ ) {
+				final var country = new Country();
+				country.id = i;
+				session.persist( country );
+				if ( i == 2 ) {
+					final var rating = new Rating();
+					rating.id = 2L;
+					rating.country = country;
+					session.persist( rating );
+				}
+				for ( long j = 1; j <= 2; j++ ) {
+					final var city = new City();
+					city.id = ( i - 1 ) * 2 + j;
+					city.country = country;
+					session.persist( city );
+				}
+			}
+		} );
+		scope.inTransaction( session -> {
+			final var inspector = scope.getCollectingStatementInspector();
+			inspector.clear();
+			final List<City> cities = session.createSelectionQuery(
+					"select c from LookupCity c join fetch c.country order by c.id",
+					City.class
+			).getResultList();
+			assertEquals( 6, cities.size() );
+			for ( int i = 0; i < cities.size(); i += 2 ) {
+				assertSame( cities.get( i ).country, cities.get( i + 1 ).country );
+			}
+			assertNull( cities.get( 0 ).country.rating );
+			assertEquals( 2L, cities.get( 2 ).country.rating.id );
+			assertNull( cities.get( 4 ).country.rating );
+			assertEquals( 4, inspector.getSqlQueries().size(), () -> inspector.getSqlQueries().toString() );
+
+			final var rating = new Rating();
+			rating.id = 3L;
+			rating.country = cities.get( 4 ).country;
+			session.persist( rating );
+			session.flush();
+			session.clear();
+			final List<City> reloaded = session.createSelectionQuery(
+					"select c from LookupCity c join fetch c.country where c.country.id = 3",
+					City.class
+			).getResultList();
+			assertEquals( 2, reloaded.size() );
+			assertEquals( 3L, reloaded.get( 0 ).country.rating.id );
+			assertSame( reloaded.get( 0 ).country, reloaded.get( 1 ).country );
+		} );
+	}
+
 	private void verifyFetch(SessionFactoryScope scope, int cityCount, boolean rated) {
 		scope.inTransaction( session -> {
 			final var country = new Country();
