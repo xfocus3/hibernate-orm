@@ -72,9 +72,9 @@ class InverseOneToOneMissingLookupTest {
 			final var inspector = scope.getCollectingStatementInspector();
 			inspector.clear();
 			final List<City> cities = session.createSelectionQuery(
-					"select c from LookupCity c join fetch c.country order by c.id",
+					"select c from LookupCity c join fetch c.country co where co.id >= :minCountry order by c.id",
 					City.class
-			).getResultList();
+			).setParameter( "minCountry", 1L ).getResultList();
 			assertEquals( 6, cities.size() );
 			for ( int i = 0; i < cities.size(); i += 2 ) {
 				assertSame( cities.get( i ).country, cities.get( i + 1 ).country );
@@ -91,9 +91,9 @@ class InverseOneToOneMissingLookupTest {
 			session.flush();
 			session.clear();
 			final List<City> reloaded = session.createSelectionQuery(
-					"select c from LookupCity c join fetch c.country where c.country.id = 3",
+					"select c from LookupCity c join fetch c.country co where co.id >= :minCountry order by c.id",
 					City.class
-			).getResultList();
+			).setParameter( "minCountry", 3L ).getResultList();
 			assertEquals( 2, reloaded.size() );
 			assertEquals( 3L, reloaded.get( 0 ).country.rating.id );
 			assertSame( reloaded.get( 0 ).country, reloaded.get( 1 ).country );
