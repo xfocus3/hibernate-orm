@@ -4033,8 +4033,16 @@ public abstract class AbstractEntityPersister
 	}
 
 	private void applyAttributes(@Nonnull LinkedHashMap<String, TableDescriptorBuilder> tableBuilderMap) {
-		forEachAttributeMapping( (attributeIndex, attribute)
-				-> applyAttribute( tableBuilderMap, attribute ) );
+		forEachAttributeMapping( (attributeIndex, attribute) -> {
+			// A physical table may also be mapped by an inverse join. The graph mutation
+			// descriptor represents the owning join only, just like the legacy table mapping.
+			if ( this instanceof SingleTableEntityPersister persister
+					&& persister.hasDuplicateTables()
+					&& persister.isInverseTable( persister.getPropertyTableNumbers()[attributeIndex] ) ) {
+				return;
+			}
+			applyAttribute( tableBuilderMap, attribute );
+		} );
 	}
 
 	protected void applyAttribute(@Nonnull LinkedHashMap<String, TableDescriptorBuilder> tableBuilderMap, @Nonnull AttributeMapping attribute) {
