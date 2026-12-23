@@ -1,0 +1,112 @@
+package org.hibernate.orm.test.schemaupdate;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.EnumSet;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import org.hibernate.boot.MetadataSources;
+import org.hibernate.boot.registry.StandardServiceRegistry;
+import org.hibernate.cfg.AvailableSettings;
+import org.hibernate.dialect.H2Dialect;
+import org.hibernate.engine.jdbc.connections.spi.ConnectionProvider;
+import org.hibernate.testing.orm.junit.JiraKey;
+import org.hibernate.testing.orm.junit.RequiresDialect;
+import org.hibernate.testing.util.ServiceRegistryUtil;
+import org.hibernate.tool.hbm2ddl.SchemaUpdate;
+import org.hibernate.tool.schema.JdbcMetadataAccessStrategy;
+import org.hibernate.tool.schema.TargetType;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@JiraKey("HHH-21462")
+@RequiresDialect(H2Dialect.class)
+class SchemaUpdateNamespaceTest {
+
+	private static final String TABLE_NAME = "HHH21462_ITEM";
+	private static final String OTHER_SCHEMA = "HHH21462_OTHER";
+
+	@Test
+	void createsMissingTableInCurrentSchema() throws SQLException {
+		checkSchemaUpdate( false );
+	}
+
+	@Test
+	void preservesExistingTableInCurrentSchema() throws SQLException {
+		checkSchemaUpdate( true );
+	}
+
+	private void checkSchemaUpdate(boolean existingTarget) throws SQLException {
+		try ( StandardServiceRegistry registry = ServiceRegistryUtil.serviceRegistryBuilder()
+				.applySetting( AvailableSettings.HBM2DDL_JDBC_METADATA_EXTRACTOR_STRATEGY,
+						JdbcMetadataAccessStrategy.INDIVIDUALLY )
+				.build() ) {
+			final var metadata = new MetadataSources( registry )
+					.addAnnotatedClass( Item.class )
+					.buildMetadata();
+			final var provider = registry.requireService( ConnectionProvider.class );
+			try {
+				final Connection connection = provider.getConnection();
+				try ( Statement statement = connection.createStatement() ) {
+					statement.execute( "create schema " + OTHER_SCHEMA );
+					statement.execute( "create table " + OTHER_SCHEMA + "." + TABLE_NAME + " (id bigint not null primary key)" );
+					assertFalse( tableExists( connection, connection.getSchema() ) );
+					if ( existingTarget ) {
+						statement.execute( "create table " + TABLE_NAME + " (id bigint not null primary key)" );
+					}
+				}
+				finally {
+					provider.closeConnection( connection );
+				}
+
+				new SchemaUpdate().setHaltOnError( true )
+						.execute( EnumSet.of( TargetType.DATABASE ), metadata );
+
+				final Connection verification = provider.getConnection();
+				try {
+					assertTrue( tableExists( verification, verification.getSchema() ), "The mapped table must exist in the current schema" );
+					assertTrue( tableExists( verification, OTHER_SCHEMA ), "The table in the other schema must remain" );
+				}
+				finally {
+					provider.closeConnection( verification );
+				}
+			}
+			finally {
+				final Connection cleanup = provider.getConnection();
+				try ( Statement statement = cleanup.createStatement() ) {
+					statement.execute( "drop table if exists " + TABLE_NAME );
+					statement.execute( "drop table if exists " + OTHER_SCHEMA + "." + TABLE_NAME );
+					statement.execute( "drop schema if exists " + OTHER_SCHEMA );
+				}
+				finally {
+					provider.closeConnection( cleanup );
+				}
+			}
+		}
+	}
+
+	private boolean tableExists(Connection connection, String schema) throws SQLException {
+		try ( ResultSet tables = connection.getMetaData().getTables( connection.getCatalog(), schema, TABLE_NAME, null ) ) {
+			while ( tables.next() ) {
+				if ( TABLE_NAME.equals( tables.getString( "TABLE_NAME" ) ) && schema.equals( tables.getString( "TABLE_SCHEM" ) ) ) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	@Entity
+	@Table(name = TABLE_NAME)
+	static class Item {
+		@Id
+		Long id;
+	}
+}
