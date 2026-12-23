@@ -1,7 +1,10 @@
 package org.hibernate.sql.results.graph.entity.internal;
 
-import org.hibernate.engine.spi.FetchOptions;
+import java.util.HashSet;
+import java.util.Set;
+
 import org.hibernate.engine.spi.EntityUniqueKey;
+import org.hibernate.engine.spi.FetchOptions;
 import org.hibernate.metamodel.mapping.internal.ToOneAttributeMapping;
 import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.spi.NavigablePath;
@@ -23,8 +26,8 @@ public class EntitySelectFetchByUniqueKeyInitializer
 	private final ToOneAttributeMapping fetchedAttribute;
 
 	private static final class UniqueKeyData extends EntitySelectFetchInitializerData {
-		// The last miss belongs to this result, not to the query plan or session.
-		private @Nullable EntityUniqueKey lastMissingUniqueKey;
+		// Misses belong to this result, not to the query plan or session.
+		private @Nullable Set<EntityUniqueKey> missingUniqueKeys;
 
 		private UniqueKeyData(
 				EntitySelectFetchByUniqueKeyInitializer initializer,
@@ -62,7 +65,7 @@ public class EntitySelectFetchByUniqueKeyInitializer
 		if ( !(keyAssembler instanceof RestrictedForeignKeyResult.Assembler<?>)
 				&& ( fetchedAttribute.hasAssociationSqlRestriction()
 						|| fetchedAttribute.isAffectedByAssociationFilters( session.getLoadQueryInfluencers() ) ) ) {
-			uniqueKeyData.lastMissingUniqueKey = null;
+			uniqueKeyData.missingUniqueKeys = null;
 			// The owner SQL could not apply the association restrictions, so the key is not
 			// resolved by the persistence context, but loaded through the association.
 			final Object instance = withFetchOptions( session,
@@ -92,12 +95,14 @@ public class EntitySelectFetchByUniqueKeyInitializer
 					&& !(keyAssembler instanceof RestrictedForeignKeyResult.Assembler<?>)
 					&& !fetchedAttribute.isAffectedByRestrictions( session.getLoadQueryInfluencers() );
 			// Repeated rows of an ordinary result can reference the same missing inverse association.
-			if ( rememberMissing && uniqueKeyData.lastMissingUniqueKey != null
-					&& entityUniqueKey.equals( uniqueKeyData.lastMissingUniqueKey ) ) {
+			if ( rememberMissing && uniqueKeyData.missingUniqueKeys != null
+					&& uniqueKeyData.missingUniqueKeys.contains( entityUniqueKey ) ) {
 				checkNotFound( data );
 				return;
 			}
-			uniqueKeyData.lastMissingUniqueKey = null;
+			if ( !rememberMissing ) {
+				uniqueKeyData.missingUniqueKeys = null;
+			}
 			final Object instance =
 					withFetchOptions(
 							session,
@@ -110,7 +115,10 @@ public class EntitySelectFetchByUniqueKeyInitializer
 			if ( instance == null ) {
 				checkNotFound( data );
 				if ( rememberMissing ) {
-					uniqueKeyData.lastMissingUniqueKey = entityUniqueKey;
+					if ( uniqueKeyData.missingUniqueKeys == null ) {
+						uniqueKeyData.missingUniqueKeys = new HashSet<>();
+					}
+					uniqueKeyData.missingUniqueKeys.add( entityUniqueKey );
 				}
 			}
 			// If the entity was not in the persistence context but was found now,
@@ -118,7 +126,9 @@ public class EntitySelectFetchByUniqueKeyInitializer
 			persistenceContext.addEntity( entityUniqueKey, instance );
 		}
 		if ( data.getInstance() != null ) {
-			uniqueKeyData.lastMissingUniqueKey = null;
+			if ( uniqueKeyData.missingUniqueKeys != null ) {
+				uniqueKeyData.missingUniqueKeys.remove( entityUniqueKey );
+			}
 			data.setInstance( persistenceContext.proxyFor( data.getInstance() ) );
 		}
 	}
