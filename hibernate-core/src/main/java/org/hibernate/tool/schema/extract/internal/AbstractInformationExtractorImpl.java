@@ -61,7 +61,6 @@ public abstract class AbstractInformationExtractorImpl implements InformationExt
 	private final ExtractionContext extractionContext;
 
 	private final boolean useJdbcMetadataDefaultsSetting;
-	private final boolean enableSynonyms;
 
 	private Identifier currentCatalog;
 	private Identifier currentSchema;
@@ -99,8 +98,7 @@ public abstract class AbstractInformationExtractorImpl implements InformationExt
 		);
 		final var dialect = extractionContext.getJdbcEnvironment().getDialect();
 		extraPhysicalTableTypes = getPhysicalTableTypes( extraPhysicalTableTypesConfig, dialect );
-		enableSynonyms = getBoolean( ENABLE_SYNONYMS, configService.getSettings() );
-		tableTypes = getTableTypes( dialect );
+		tableTypes = getTableTypes( configService, dialect );
 	}
 
 	private String[] getPhysicalTableTypes(String extraPhysicalTableTypesConfig, Dialect dialect) {
@@ -113,11 +111,11 @@ public abstract class AbstractInformationExtractorImpl implements InformationExt
 		return physicalTableTypesList.toArray( EMPTY_STRINGS );
 	}
 
-	private String[] getTableTypes(Dialect dialect) {
+	private String[] getTableTypes(ConfigurationService configService, Dialect dialect) {
 		final List<String> tableTypesList = new ArrayList<>();
 		tableTypesList.add( "TABLE" );
 		tableTypesList.add( "VIEW" );
-		if ( enableSynonyms ) {
+		if ( getBoolean( ENABLE_SYNONYMS, configService.getSettings() ) ) {
 			if ( dialect instanceof DB2Dialect ) { //TODO: should not use Dialect types directly!
 				tableTypesList.add( "ALIAS" );
 			}
@@ -361,7 +359,7 @@ public abstract class AbstractInformationExtractorImpl implements InformationExt
 			// The table did not define an explicit namespace:
 			// 		1) look in current namespace
 			//		2) look in default namespace
-			//		3) look in all namespaces only when the namespace is unknown or synonyms are enabled
+			//		3) look in all namespaces - multiple hits is considered an error
 
 			// 1) look in current namespace
 			final Identifier currentSchema = getCurrentSchema();
@@ -383,13 +381,7 @@ public abstract class AbstractInformationExtractorImpl implements InformationExt
 				}
 			}
 
-			// A table in another namespace is not evidence that the mapped table exists.
-			if ( !enableSynonyms && ( isKnownNamespace( currentCatalog, currentSchema )
-					|| isKnownNamespace( defaultCatalog, defaultSchema ) ) ) {
-				return null;
-			}
-
-			// 3) retain the fallback for unknown namespaces and enabled synonyms
+			// 3) look in all namespaces
 			try {
 				return processTableResultSet(
 						null,
@@ -403,12 +395,6 @@ public abstract class AbstractInformationExtractorImpl implements InformationExt
 				throw convertSQLException( sqlException, "Error accessing table metadata" );
 			}
 		}
-	}
-
-	private boolean isKnownNamespace(@Nullable Identifier catalog, @Nullable Identifier schema) {
-		return ( catalog != null || schema != null )
-				&& ( !supportsCatalogs() || catalog != null )
-				&& ( !supportsSchemas() || schema != null );
 	}
 
 	private Identifier getCurrentSchema() {
