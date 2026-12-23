@@ -1,6 +1,7 @@
 package org.hibernate.orm.test.schemaupdate;
 
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -19,6 +20,7 @@ import org.hibernate.testing.orm.junit.JiraKey;
 import org.hibernate.testing.orm.junit.RequiresDialect;
 import org.hibernate.testing.util.ServiceRegistryUtil;
 import org.hibernate.tool.hbm2ddl.SchemaUpdate;
+import org.hibernate.tool.hbm2ddl.SchemaValidator;
 import org.hibernate.tool.schema.JdbcMetadataAccessStrategy;
 import org.hibernate.tool.schema.TargetType;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,35 @@ class SchemaUpdateNamespaceTest {
 	@Test
 	void preservesExistingTableInCurrentSchema() throws SQLException {
 		checkSchemaUpdate( true );
+	}
+
+	@Test
+	void validatesTableVisibleThroughSchemaSearchPath() throws SQLException {
+		final String url = "jdbc:h2:mem:hhh21462_search_path";
+		try ( Connection connection = DriverManager.getConnection( url, "sa", "" );
+				Statement statement = connection.createStatement() ) {
+			statement.execute( "create schema " + OTHER_SCHEMA );
+			statement.execute( "create table " + OTHER_SCHEMA + "." + TABLE_NAME + " (id bigint not null primary key)" );
+			statement.execute( "set schema_search_path PUBLIC, " + OTHER_SCHEMA );
+			assertFalse( tableExists( connection, connection.getSchema() ) );
+			try ( ResultSet rows = statement.executeQuery( "select id from " + TABLE_NAME ) ) {
+				assertFalse( rows.next() );
+			}
+
+			try ( StandardServiceRegistry registry = ServiceRegistryUtil.serviceRegistryBuilder()
+					.applySetting( AvailableSettings.URL, url )
+					.applySetting( AvailableSettings.USER, "sa" )
+					.applySetting( AvailableSettings.PASS, "" )
+					.applySetting( AvailableSettings.JAKARTA_HBM2DDL_CONNECTION, connection )
+					.applySetting( AvailableSettings.HBM2DDL_JDBC_METADATA_EXTRACTOR_STRATEGY,
+							JdbcMetadataAccessStrategy.INDIVIDUALLY )
+					.build() ) {
+				final var metadata = new MetadataSources( registry )
+						.addAnnotatedClass( Item.class )
+						.buildMetadata();
+				new SchemaValidator().validate( metadata );
+			}
+		}
 	}
 
 	private void checkSchemaUpdate(boolean existingTarget) throws SQLException {
