@@ -1,5 +1,8 @@
 package org.hibernate.orm.test.mapping.onetoone;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.hibernate.testing.orm.junit.DomainModel;
 import org.hibernate.testing.orm.junit.Jira;
 import org.hibernate.testing.orm.junit.SessionFactory;
@@ -12,6 +15,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OneToOne;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,7 +23,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * @author Marco Belladelli
  */
-@DomainModel( annotatedClasses = OneToOneJoinTableSelfReferenceTest.Person.class )
+@DomainModel( annotatedClasses = {
+		OneToOneJoinTableSelfReferenceTest.Person.class,
+		OneToOneJoinTableSelfReferenceTest.Holder.class
+} )
 @SessionFactory( useCollectingStatementObserver = true )
 @Jira( "https://hibernate.atlassian.net/browse/HHH-18399" )
 public class OneToOneJoinTableSelfReferenceTest {
@@ -138,9 +145,60 @@ public class OneToOneJoinTableSelfReferenceTest {
 		} );
 	}
 
+	@Test
+	@Jira( "https://hibernate.atlassian.net/browse/HHH-21533" )
+	void loadsBothJoinRolesInCollectionElement(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var leaf = new Person();
+			leaf.setId( 1L );
+			final var middle = new Person();
+			middle.setId( 2L );
+			middle.setChild( leaf );
+			final var root = new Person();
+			root.setId( 3L );
+			root.setChild( middle );
+			session.persist( leaf );
+			session.persist( middle );
+			session.persist( root );
+
+			final var holder = new Holder();
+			holder.id = 1L;
+			holder.people.add( middle );
+			session.persist( holder );
+		} );
+		scope.inTransaction( session -> {
+			final var holder = session.find( Holder.class, 1L );
+			assertMiddle( holder );
+		} );
+		scope.inTransaction( session -> {
+			final var holder = session.createSelectionQuery(
+					"select h from Holder h join fetch h.people p where h.id = :id", Holder.class
+			).setParameter( "id", 1L ).getSingleResult();
+			assertMiddle( holder );
+		} );
+	}
+
+	private void assertMiddle(Holder holder) {
+		assertThat( holder.people ).singleElement().satisfies( middle -> {
+			assertThat( middle.getId() ).isEqualTo( 2L );
+			assertThat( middle.getChild() ).isNotNull().extracting( Person::getId ).isEqualTo( 1L );
+			assertThat( middle.getParent() ).isNotNull().extracting( Person::getId ).isEqualTo( 3L );
+		} );
+	}
+
 	@AfterEach
 	public void tearDown(SessionFactoryScope scope) {
 		scope.getSessionFactory().getSchemaManager().truncate();
+	}
+
+	@Entity( name = "Holder" )
+	static class Holder {
+		@Id
+		private Long id;
+
+		@ManyToMany
+		@JoinTable( name = "Holder_Person" )
+		private Set<Person> people = new HashSet<>();
 	}
 
 	@Entity( name = "Person" )
