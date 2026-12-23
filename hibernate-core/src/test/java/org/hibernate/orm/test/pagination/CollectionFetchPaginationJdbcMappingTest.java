@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 		CollectionFetchPaginationJdbcMappingTest.EventDetail.class
 })
 @ServiceRegistry(settings = @Setting(name = QuerySettings.FAIL_ON_PAGINATION_OVER_COLLECTION_FETCH, value = "true"))
-@SessionFactory
+@SessionFactory(useCollectingStatementObserver = true)
 class CollectionFetchPaginationJdbcMappingTest {
 	private static final String QUERY = "select distinct e from JdbcMappingEvent e"
 			+ " left join fetch e.details left join fetch e.config order by e.id";
@@ -83,11 +83,14 @@ class CollectionFetchPaginationJdbcMappingTest {
 
 	@Test
 	void paginatedCollectionFetch(SessionFactoryScope scope) {
+		final var sql = scope.getCollectingStatementObserver();
 		scope.inTransaction( session -> {
+			sql.clear();
 			final var events = session.createSelectionQuery( QUERY, EventRow.class )
 					.setFirstResult( 1 )
 					.setMaxResults( 1 )
 					.getResultList();
+			assertThat( sql.getSqlQueries().get( 0 ).toLowerCase() ).contains( "from (select" );
 			assertThat( events ).extracting( event -> event.id ).containsExactly( 2 );
 			assertEvent( events.get( 0 ), 2 );
 		} );
