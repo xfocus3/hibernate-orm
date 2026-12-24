@@ -65,6 +65,7 @@ class MapsEmbeddedIdNamingTest {
 
 		@ManyToOne(optional = false)
 		@MapsId("baseId")
+		@JoinColumn(name = "base_id")
 		BaseEntity base;
 	}
 
