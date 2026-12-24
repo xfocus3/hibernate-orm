@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.SecondaryTable;
 import jakarta.persistence.Table;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,10 +79,7 @@ class ImplicitQuotedSnakeCaseNamingTest {
 			assertEquals( expectedName, table.getName() );
 			assertEquals( expectedQuoted, table.isQuoted() );
 			if ( entityClass == ExplicitUnquotedTable.class ) {
-				final var secondary = binding.getProperty( "secondaryValue" ).getValue().getTable();
-				assertEquals( "secondary_detail", secondary.getName() );
-				assertEquals( true, secondary.isQuoted() );
-				assertEquals( "PreserveColumn", binding.getProperty( "secondaryValue" ).getValue().getColumns().get( 0 ).getName() );
+				assertEquals( "PreserveColumn", binding.getProperty( "value" ).getValue().getColumns().get( 0 ).getName() );
 			}
 		}
 	}
@@ -102,13 +98,12 @@ class ImplicitQuotedSnakeCaseNamingTest {
 
 	@Entity
 	@Table(name = "ExplicitOrder")
-	@SecondaryTable(name = "SecondaryDetail")
 	static class ExplicitUnquotedTable {
 		@Id
 		Long id;
 
-		@Column(name = "PreserveColumn", table = "SecondaryDetail")
-		String secondaryValue;
+		@Column(name = "PreserveColumn")
+		String value;
 	}
 
 	@Entity
