@@ -2,7 +2,6 @@ package org.hibernate.orm.test.jpa.mapping;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -14,14 +13,13 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 import org.hibernate.testing.orm.junit.EntityManagerFactoryScope;
-import org.hibernate.testing.orm.junit.FailureExpected;
 import org.hibernate.testing.orm.junit.JiraKey;
 import org.hibernate.testing.orm.junit.Jpa;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @JiraKey(value = "HHH-1268")
 @Jpa(annotatedClasses = {
@@ -30,110 +28,79 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 })
 public class UnidirectionalOneToManyUniqueConstraintOrderColumnTest {
 
-	@BeforeAll
-	protected void init(EntityManagerFactoryScope scope) {
-		scope.inTransaction(
-				entityManager -> {
-					ParentData parent = new ParentData();
-					parent.id = 1L;
-					entityManager.persist( parent );
-
-					String[] childrenStr = new String[] {"One", "Two", "Three"};
-					for ( String str : childrenStr ) {
-						ChildData child = new ChildData( str );
-						parent.getChildren().add( child );
-					}
-				}
-		);
+	private void init(EntityManagerFactoryScope scope, long parentId) {
+		scope.inTransaction( entityManager -> {
+			ParentData parent = new ParentData();
+			parent.id = parentId;
+			entityManager.persist( parent );
+			for ( String name : List.of( "One", "Two", "Three" ) ) {
+				parent.getChildren().add( new ChildData( name ) );
+			}
+		} );
 	}
 
 	@Test
-	@FailureExpected( jiraKey = "HHH-1268" )
 	public void testRemovingAnElement(EntityManagerFactoryScope scope) {
-		scope.inTransaction(
-				entityManager -> {
-					ParentData parent = entityManager.find( ParentData.class, 1L );
-
-					List<ChildData> children = parent.getChildren();
-					children.remove( 0 );
-				}
-		);
+		init( scope, 1L );
+		final long[] removedId = new long[1];
+		scope.inTransaction( entityManager -> {
+			ParentData parent = entityManager.find( ParentData.class, 1L );
+			removedId[0] = parent.getChildren().remove( 0 ).id;
+		} );
+		assertChildren( scope, 1L, List.of( "Two", "Three" ) );
+		scope.inTransaction( entityManager -> assertNull( entityManager.find( ChildData.class, removedId[0] ) ) );
 	}
 
 	@Test
-	@FailureExpected( jiraKey = "HHH-1268" )
 	public void testAddingAnElement(EntityManagerFactoryScope scope) {
-		scope.inTransaction(
-				entityManager -> {
-					ParentData parent = entityManager.find( ParentData.class, 1L );
-
-					List<ChildData> children = parent.getChildren();
-					children.add( 1, new ChildData( "Another" ) );
-				}
-		);
+		init( scope, 2L );
+		scope.inTransaction( entityManager -> {
+			ParentData parent = entityManager.find( ParentData.class, 2L );
+			parent.getChildren().add( 1, new ChildData( "Another" ) );
+		} );
+		assertChildren( scope, 2L, List.of( "One", "Another", "Two", "Three" ) );
 	}
 
 	@Test
-	@FailureExpected( jiraKey = "HHH-1268" )
 	public void testRemovingAndAddingAnElement(EntityManagerFactoryScope scope) {
-		scope.inTransaction(
-				entityManager -> {
-					ParentData parent = entityManager.find( ParentData.class, 1L );
-
-					List<ChildData> children = parent.getChildren();
-					children.remove( 0 );
-					children.add( 1, new ChildData( "Another" ) );
-				}
-		);
-
-		scope.inEntityManager(
-				entityManager -> {
-					ParentData parent = entityManager.find( ParentData.class, 1L );
-
-					List<String> childIds = parent.getChildren()
-							.stream()
-							.map( ChildData::toString )
-							.collect( Collectors.toList() );
-
-					int i = 0;
-
-					assertEquals( "Two", childIds.get( i++ ));
-					assertEquals( "Another", childIds.get( i++ ));
-					assertEquals( "Three", childIds.get( i ));
-				}
-		);
+		init( scope, 3L );
+		scope.inTransaction( entityManager -> {
+			ParentData parent = entityManager.find( ParentData.class, 3L );
+			List<ChildData> children = parent.getChildren();
+			children.remove( 0 );
+			children.add( 1, new ChildData( "Another" ) );
+		} );
+		assertChildren( scope, 3L, List.of( "Two", "Another", "Three" ) );
 	}
 
 	@Test
-	@FailureExpected( jiraKey = "HHH-1268" )
 	public void testRemovingOneAndAddingTwoElements(EntityManagerFactoryScope scope) {
-		scope.inTransaction(
-				entityManager -> {
-					ParentData parent = entityManager.find( ParentData.class, 1L );
+		init( scope, 4L );
+		scope.inTransaction( entityManager -> {
+			ParentData parent = entityManager.find( ParentData.class, 4L );
+			List<ChildData> children = parent.getChildren();
+			children.remove( 0 );
+			children.add( 1, new ChildData( "Another" ) );
+			children.add( new ChildData( "Another Another" ) );
+		} );
+		assertChildren( scope, 4L, List.of( "Two", "Another", "Three", "Another Another" ) );
+	}
 
-					List<ChildData> children = parent.getChildren();
-					children.remove( 0 );
-					children.add( 1, new ChildData( "Another" ) );
-					children.add( new ChildData( "Another Another" ) );
-				}
-		);
+	@Test
+	public void testAppendingAnElement(EntityManagerFactoryScope scope) {
+		init( scope, 5L );
+		scope.inTransaction( entityManager -> {
+			ParentData parent = entityManager.find( ParentData.class, 5L );
+			parent.getChildren().add( new ChildData( "Four" ) );
+		} );
+		assertChildren( scope, 5L, List.of( "One", "Two", "Three", "Four" ) );
+	}
 
-		scope.inEntityManager(
-				entityManager -> {
-					ParentData parent = entityManager.find( ParentData.class, 1L );
-					List<String> childIds = parent.getChildren()
-							.stream()
-							.map( ChildData::toString )
-							.collect( Collectors.toList() );
-
-					int i = 0;
-
-					assertEquals( "Two", childIds.get( i++ ) );
-					assertEquals( "Another", childIds.get( i++ ) );
-					assertEquals( "Three", childIds.get( i++ ) );
-					assertEquals( "Another Another", childIds.get( i ) );
-				}
-		);
+	private void assertChildren(EntityManagerFactoryScope scope, long parentId, List<String> expected) {
+		scope.inTransaction( entityManager -> {
+			ParentData parent = entityManager.find( ParentData.class, parentId );
+			assertEquals( expected, parent.getChildren().stream().map( ChildData::toString ).toList() );
+		} );
 	}
 
 	@Entity(name = "ParentData")
