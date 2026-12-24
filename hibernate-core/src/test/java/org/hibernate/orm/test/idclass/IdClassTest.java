@@ -6,8 +6,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.IdClass;
 
+import org.hibernate.Hibernate;
+
 import org.hibernate.testing.jdbc.SQLStatementInspector;
 import org.hibernate.testing.orm.junit.DomainModel;
+import org.hibernate.testing.orm.junit.JiraKey;
 import org.hibernate.testing.orm.junit.SessionFactory;
 import org.hibernate.testing.orm.junit.SessionFactoryScope;
 import org.junit.jupiter.api.AfterEach;
@@ -65,6 +68,26 @@ public class IdClassTest {
 					);
 				}
 		);
+	}
+
+	@Test
+	@JiraKey("HHH-20288")
+	public void testReferenceIdentifierComponents(SessionFactoryScope scope) {
+		final var inspector = scope.getCollectingStatementInspector();
+		scope.inTransaction( session -> {
+			inspector.clear();
+			final var reference = session.getReference( SystemUser.class, new PK( "Linux", "admin", 1 ) );
+			assertThat( Hibernate.isInitialized( reference ), is( false ) );
+			inspector.assertExecutedCount( 0 );
+			assertThat( reference.getSubsystem(), is( "Linux" ) );
+			assertThat( reference.getUsername(), is( "admin" ) );
+			assertThat( reference.getRegistrationId(), is( 1 ) );
+			assertThat( Hibernate.isInitialized( reference ), is( false ) );
+			inspector.assertExecutedCount( 0 );
+			assertThat( reference.getName(), is( "Andrea" ) );
+			assertThat( Hibernate.isInitialized( reference ), is( true ) );
+			inspector.assertExecutedCount( 1 );
+		} );
 	}
 
 	@Test
