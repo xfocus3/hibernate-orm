@@ -7,6 +7,7 @@ import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 
+import org.hibernate.engine.spi.SelfDirtinessTracker;
 import org.hibernate.testing.bytecode.enhancement.extension.BytecodeEnhanced;
 import org.hibernate.testing.orm.junit.DomainModel;
 import org.hibernate.testing.orm.junit.JiraKey;
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @BytecodeEnhanced
 @DomainModel(annotatedClasses = { EmbeddableRedundantDirtyTrackingTest.Owner.class, EmbeddableRedundantDirtyTrackingTest.Detail.class })
-@SessionFactory
+@SessionFactory(generateStatistics = true)
 @JiraKey("HHH-19600")
 public class EmbeddableRedundantDirtyTrackingTest {
 	@BeforeEach
@@ -41,8 +42,16 @@ public class EmbeddableRedundantDirtyTrackingTest {
 		scope.inTransaction( session -> {
 			final var owner = session.find( Owner.class, 1 );
 			assertFalse( session.isDirty() );
+			final var tracker = (SelfDirtinessTracker) owner;
+			assertFalse( tracker.$_hibernate_hasDirtyAttributes() );
+			final var statistics = scope.getSessionFactory().getStatistics();
+			statistics.clear();
 			owner.setDetail( owner.detail );
+			final boolean dirtyAttributes = tracker.$_hibernate_hasDirtyAttributes();
 			assertFalse( session.isDirty() );
+			session.flush();
+			assertEquals( 0, statistics.getEntityUpdateCount(), "No update for equivalent state" );
+			assertFalse( dirtyAttributes, "No redundant enhanced dirty attribute" );
 		} );
 	}
 
@@ -51,8 +60,16 @@ public class EmbeddableRedundantDirtyTrackingTest {
 		scope.inTransaction( session -> {
 			final var owner = session.find( Owner.class, 1 );
 			assertFalse( session.isDirty() );
+			final var tracker = (SelfDirtinessTracker) owner;
+			assertFalse( tracker.$_hibernate_hasDirtyAttributes() );
+			final var statistics = scope.getSessionFactory().getStatistics();
+			statistics.clear();
 			owner.setDetail( new Detail( "initial" ) );
+			final boolean dirtyAttributes = tracker.$_hibernate_hasDirtyAttributes();
 			assertFalse( session.isDirty() );
+			session.flush();
+			assertEquals( 0, statistics.getEntityUpdateCount(), "No update for equivalent state" );
+			assertFalse( dirtyAttributes, "No redundant enhanced dirty attribute" );
 		} );
 	}
 
@@ -61,8 +78,16 @@ public class EmbeddableRedundantDirtyTrackingTest {
 		scope.inTransaction( session -> {
 			final var owner = session.find( Owner.class, 1 );
 			assertFalse( session.isDirty() );
+			final var tracker = (SelfDirtinessTracker) owner;
+			assertFalse( tracker.$_hibernate_hasDirtyAttributes() );
+			final var statistics = scope.getSessionFactory().getStatistics();
+			statistics.clear();
 			owner.detail.setValue( "initial" );
+			final boolean dirtyAttributes = tracker.$_hibernate_hasDirtyAttributes();
 			assertFalse( session.isDirty() );
+			session.flush();
+			assertEquals( 0, statistics.getEntityUpdateCount(), "No update for equivalent state" );
+			assertFalse( dirtyAttributes, "No redundant enhanced dirty attribute" );
 		} );
 	}
 
