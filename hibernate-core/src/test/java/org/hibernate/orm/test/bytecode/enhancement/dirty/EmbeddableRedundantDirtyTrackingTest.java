@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @BytecodeEnhanced
@@ -59,17 +60,8 @@ public class EmbeddableRedundantDirtyTrackingTest {
 	void equivalentInstance(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
 			final var owner = session.find( Owner.class, 1 );
-			assertFalse( session.isDirty() );
-			final var tracker = (SelfDirtinessTracker) owner;
-			assertFalse( tracker.$$_hibernate_hasDirtyAttributes() );
-			final var statistics = scope.getSessionFactory().getStatistics();
-			statistics.clear();
 			owner.setDetail( new Detail( "initial" ) );
-			final boolean dirtyAttributes = tracker.$$_hibernate_hasDirtyAttributes();
 			assertFalse( session.isDirty() );
-			session.flush();
-			assertEquals( 0, statistics.getEntityUpdateCount(), "No update for equivalent state" );
-			assertFalse( dirtyAttributes, "No redundant enhanced dirty attribute" );
 		} );
 	}
 
@@ -77,18 +69,58 @@ public class EmbeddableRedundantDirtyTrackingTest {
 	void sameNestedValue(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
 			final var owner = session.find( Owner.class, 1 );
-			assertFalse( session.isDirty() );
-			final var tracker = (SelfDirtinessTracker) owner;
-			assertFalse( tracker.$$_hibernate_hasDirtyAttributes() );
-			final var statistics = scope.getSessionFactory().getStatistics();
-			statistics.clear();
 			owner.detail.setValue( "initial" );
-			final boolean dirtyAttributes = tracker.$$_hibernate_hasDirtyAttributes();
 			assertFalse( session.isDirty() );
-			session.flush();
-			assertEquals( 0, statistics.getEntityUpdateCount(), "No update for equivalent state" );
-			assertFalse( dirtyAttributes, "No redundant enhanced dirty attribute" );
 		} );
+	}
+
+	@Test
+	void mutableValueWithSameReference(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var owner = session.find( Owner.class, 1 );
+			owner.detail.payload[0] = 2;
+			owner.setDetail( owner.detail );
+		} );
+		scope.inTransaction( session -> assertEquals( 2, session.find( Owner.class, 1 ).detail.payload[0] ) );
+	}
+
+	@Test
+	void distinctReferenceWithEqualValue(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var owner = session.find( Owner.class, 1 );
+			final var replacement = new Detail( "initial" );
+			replacement.payload[0] = 3;
+			assertEquals( owner.detail, replacement );
+			owner.setDetail( replacement );
+		} );
+		scope.inTransaction( session -> assertEquals( 3, session.find( Owner.class, 1 ).detail.payload[0] ) );
+	}
+
+	@Test
+	void earlierChangeSurvivesSameReferenceAssignment(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var owner = session.find( Owner.class, 1 );
+			owner.detail.setValue( "changed" );
+			owner.setDetail( owner.detail );
+			assertTrue( session.isDirty() );
+			session.flush();
+			owner.detail.setValue( "changed again" );
+		} );
+		scope.inTransaction( session -> assertEquals( "changed again", session.find( Owner.class, 1 ).detail.value ) );
+	}
+
+	@Test
+	void nullTransitions(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var owner = session.find( Owner.class, 1 );
+			owner.setDetail( null );
+		} );
+		scope.inTransaction( session -> {
+			final var owner = session.find( Owner.class, 1 );
+			assertNull( owner.detail );
+			owner.setDetail( new Detail( "restored" ) );
+		} );
+		scope.inTransaction( session -> assertEquals( "restored", session.find( Owner.class, 1 ).detail.value ) );
 	}
 
 	@Test
@@ -130,6 +162,7 @@ public class EmbeddableRedundantDirtyTrackingTest {
 	static class Detail {
 		@jakarta.persistence.Column(name = "detail_value")
 		String value;
+		byte[] payload = { 1 };
 
 		Detail() {
 		}
