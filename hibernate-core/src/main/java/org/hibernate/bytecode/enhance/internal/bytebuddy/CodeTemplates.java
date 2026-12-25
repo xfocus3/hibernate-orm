@@ -334,21 +334,29 @@ class CodeTemplates {
 
 	static class CompositeFieldDirtyCheckingHandler {
 		@Advice.OnMethodEnter
-		static void enter(@FieldName String fieldName, @FieldValue Object field) {
+		static Object enter(@FieldName String fieldName, @FieldValue Object field) {
 			// a value which does not track its own changes has no owner to release
 			if ( field != null && isCompositeTracker( field ) ) {
 				asCompositeTracker( field ).$$_hibernate_clearOwner( fieldName );
 			}
+			return field;
 		}
 
 		@Advice.OnMethodExit
-		static void exit(@Advice.This CompositeOwner self, @FieldName String fieldName, @FieldValue Object field) {
+		static void exit(
+				@Advice.This CompositeOwner self,
+				@FieldName String fieldName,
+				@FieldValue Object field,
+				@Advice.Enter Object previousField) {
 			// a value which does not track its own changes cannot notify an owner;
 			// the persister compares such an attribute with the loaded state instead
-			if ( field != null && isCompositeTracker( field ) ) {
+			final boolean tracked = field != null && isCompositeTracker( field );
+			if ( tracked ) {
 				asCompositeTracker( field ).$$_hibernate_setOwner( fieldName, self );
 			}
-			self.$$_hibernate_trackChange( fieldName );
+			if ( !tracked || field != previousField ) {
+				self.$$_hibernate_trackChange( fieldName );
+			}
 		}
 	}
 
