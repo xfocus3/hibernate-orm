@@ -2,6 +2,7 @@ package org.hibernate.orm.test.batch;
 
 import java.util.Objects;
 
+import org.hibernate.Session;
 import org.hibernate.annotations.Fetch;
 import org.hibernate.annotations.FetchMode;
 import org.hibernate.cfg.AvailableSettings;
@@ -38,72 +39,91 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 })
 @SessionFactory
 class CompositeIdBatchHydrationTest {
-	private static final Long SCOPE_ID = 10L;
-
 	@Test
 	void dualMappedIdentifier(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
-			for ( long id = 1; id <= 4; id++ ) {
-				final Target target = new Target();
-				target.id = id;
-				target.name = "target-" + id;
-				session.persist( target );
+			final Target[] targets = createTargets( session );
+			for ( int i = 0; i < 4; i++ ) {
+				final Target target = targets[i % 2];
 				final DualMapped value = new DualMapped();
-				value.targetId = id;
-				value.scopeId = SCOPE_ID;
+				value.targetId = target.id;
+				value.scopeId = scopeId( i );
 				value.target = target;
-				value.payload = "value-" + id;
+				value.payload = "value-" + i;
 				session.persist( value );
 				final DualMappedOwner owner = new DualMappedOwner();
-				owner.id = 1000 + id;
+				owner.id = 1000L + i;
 				owner.value = value;
 				session.persist( owner );
 			}
 		} );
-		scope.inTransaction( session -> {
-			final var owners = session.createQuery(
-					"select o from DualMappedOwner o order by o.id", DualMappedOwner.class ).getResultList();
-			assertEquals( 4, owners.size() );
-			for ( var owner : owners ) {
-				final long expected = owner.id - 1000;
-				assertEquals( expected, owner.value.targetId.longValue() );
-				assertEquals( SCOPE_ID, owner.value.scopeId );
-				assertEquals( expected, owner.value.target.id.longValue() );
-				assertEquals( "value-" + expected, owner.value.payload );
-			}
-		} );
+		for ( String fetch : new String[] { "", " join fetch o.value" } ) {
+			scope.inTransaction( session -> {
+				final var owners = session.createQuery(
+						"select o from DualMappedOwner o" + fetch + " order by o.id", DualMappedOwner.class ).getResultList();
+				assertEquals( 4, owners.size() );
+				for ( int i = 0; i < owners.size(); i++ ) {
+					final var owner = owners.get( i );
+					assertEquals( 1000L + i, owner.id.longValue() );
+					assertEquals( targetId( i ), owner.value.targetId.longValue() );
+					assertEquals( scopeId( i ), owner.value.scopeId.longValue() );
+					assertEquals( targetId( i ), owner.value.target.id.longValue() );
+					assertEquals( "value-" + i, owner.value.payload );
+				}
+			} );
+		}
 	}
 
 	@Test
 	void associationValuedIdentifier(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
-			for ( long id = 1; id <= 4; id++ ) {
-				final Target target = new Target();
-				target.id = id;
-				target.name = "target-" + id;
-				session.persist( target );
+			final Target[] targets = createTargets( session );
+			for ( int i = 0; i < 4; i++ ) {
 				final AssociationId value = new AssociationId();
-				value.target = target;
-				value.scopeId = SCOPE_ID;
-				value.payload = "value-" + id;
+				value.target = targets[i % 2];
+				value.scopeId = scopeId( i );
+				value.payload = "value-" + i;
 				session.persist( value );
 				final AssociationIdOwner owner = new AssociationIdOwner();
-				owner.id = 1000 + id;
+				owner.id = 1000L + i;
 				owner.value = value;
 				session.persist( owner );
 			}
 		} );
-		scope.inTransaction( session -> {
-			final var owners = session.createQuery(
-					"select o from AssociationIdOwner o order by o.id", AssociationIdOwner.class ).getResultList();
-			assertEquals( 4, owners.size() );
-			for ( var owner : owners ) {
-				final long expected = owner.id - 1000;
-				assertEquals( SCOPE_ID, owner.value.scopeId );
-				assertEquals( expected, owner.value.target.id.longValue() );
-				assertEquals( "value-" + expected, owner.value.payload );
-			}
-		} );
+		for ( String fetch : new String[] { "", " join fetch o.value" } ) {
+			scope.inTransaction( session -> {
+				final var owners = session.createQuery(
+						"select o from AssociationIdOwner o" + fetch + " order by o.id", AssociationIdOwner.class ).getResultList();
+				assertEquals( 4, owners.size() );
+				for ( int i = 0; i < owners.size(); i++ ) {
+					final var owner = owners.get( i );
+					assertEquals( 1000L + i, owner.id.longValue() );
+					assertEquals( scopeId( i ), owner.value.scopeId.longValue() );
+					assertEquals( targetId( i ), owner.value.target.id.longValue() );
+					assertEquals( "value-" + i, owner.value.payload );
+				}
+			} );
+		}
+	}
+
+	private static Target[] createTargets(Session session) {
+		final Target[] targets = new Target[2];
+		for ( int i = 0; i < targets.length; i++ ) {
+			final Target target = new Target();
+			target.id = 1L + i;
+			target.name = "target-" + target.id;
+			session.persist( target );
+			targets[i] = target;
+		}
+		return targets;
+	}
+
+	private static long targetId(int i) {
+		return 1L + i % 2;
+	}
+
+	private static long scopeId(int i) {
+		return 10L * ( 1 + i / 2 );
 	}
 
 	@AfterEach
