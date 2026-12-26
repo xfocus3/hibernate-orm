@@ -60,21 +60,12 @@ public class DatabaseInformationImpl
 		initializeSequences();
 	}
 
-	private static QualifiedSequenceName unqualifiedSequenceName(QualifiedSequenceName sequenceName) {
-		return new QualifiedSequenceName( null, null, sequenceName.getSequenceName() );
-	}
-
 	private void initializeSequences() throws SQLException {
 		final var sequences =
 				jdbcEnvironment.getDialect().getSequenceInformationExtractor()
 						.extractMetadata( extractionContext );
 		for ( var sequenceInformation : sequences ) {
-			sequenceInformationMap.put(
-					// for now, follow the legacy behavior of storing just the
-					// unqualified sequence name.
-					unqualifiedSequenceName( sequenceInformation.getSequenceName() ),
-					sequenceInformation
-			);
+			sequenceInformationMap.put( sequenceInformation.getSequenceName(), sequenceInformation );
 		}
 	}
 
@@ -154,11 +145,33 @@ public class DatabaseInformationImpl
 
 	@Override
 	public @Nullable SequenceInformation locateSequenceInformation(@Nonnull QualifiedSequenceName sequenceName) {
-		// again, follow legacy behavior
-		if ( sequenceName.getCatalogName() != null || sequenceName.getSchemaName() != null ) {
-			sequenceName = unqualifiedSequenceName( sequenceName );
+		final var name = context.withDefaults( sequenceName );
+		final var catalog = name.getCatalogName() == null
+				? jdbcEnvironment.getCurrentCatalog() : name.getCatalogName();
+		final var schema = name.getSchemaName() == null
+				? jdbcEnvironment.getCurrentSchema() : name.getSchemaName();
+		final var identifier = name.getSequenceName();
+		final var exact = sequenceInformationMap.get( new QualifiedSequenceName( catalog, schema, identifier ) );
+		if ( exact != null ) {
+			return exact;
 		}
-		return sequenceInformationMap.get( sequenceName );
+
+		// Some extractors do not report every namespace qualifier. Only omit a qualifier
+		// if it was absent in the extracted metadata, never match a different known namespace.
+		if ( catalog != null && schema != null ) {
+			final var withoutCatalog = sequenceInformationMap.get( new QualifiedSequenceName( null, schema, identifier ) );
+			final var withoutSchema = sequenceInformationMap.get( new QualifiedSequenceName( catalog, null, identifier ) );
+			if ( withoutCatalog != null && withoutSchema != null ) {
+				return null;
+			}
+			if ( withoutCatalog != null ) {
+				return withoutCatalog;
+			}
+			if ( withoutSchema != null ) {
+				return withoutSchema;
+			}
+		}
+		return sequenceInformationMap.get( new QualifiedSequenceName( null, null, identifier ) );
 	}
 
 	@Override
