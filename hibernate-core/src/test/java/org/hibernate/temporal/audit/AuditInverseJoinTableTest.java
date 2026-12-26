@@ -657,6 +657,32 @@ class AuditInverseJoinTableTest {
 	}
 
 	@Test
+	@Jira("https://hibernate.atlassian.net/browse/HHH-21539")
+	void correlatedNullPredicateUsesEffectiveChangeset(SessionFactoryScope scope) {
+		final var first = change( scope, session -> {
+			final var team = new Team( 1 );
+			final var desk = new Desk( 1 );
+			team.desks.add( desk );
+			session.persist( desk );
+			session.persist( team );
+			session.persist( new Clerk( 11, desk ) );
+		} );
+		final var vacant = change( scope, session -> {
+			session.find( Clerk.class, 11 ).desk = null;
+			session.find( Team.class, 1 ).name = "vacant";
+		} );
+		at( scope, AuditLog.ALL_CHANGESETS, session -> {
+			final var query = """
+					select changesetId(t), d.id from Team t join t.desks d
+					where exists (select 1 from Desk x where x.id = d.id and d.clerk %s)
+					order by changesetId(t)
+					""";
+			assertEquals( List.of( row( vacant, 1 ) ), rows( session, query.formatted( "is null" ) ) );
+			assertEquals( List.of( row( first, 1 ) ), rows( session, query.formatted( "is not null" ) ) );
+		} );
+	}
+
+	@Test
 	void unownedOneToOneAtEachChangeset(SessionFactoryScope scope) {
 		final List<Object> changesets = new ArrayList<>();
 		changesets.add( change( scope, session -> {
