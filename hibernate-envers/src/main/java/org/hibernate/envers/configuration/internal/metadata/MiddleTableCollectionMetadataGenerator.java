@@ -212,10 +212,10 @@ public class MiddleTableCollectionMetadataGenerator extends AbstractCollectionMe
 
 		final RootPersistentEntity entity = new RootPersistentEntity( auditTableData, null );
 
-		// When collection element uses a single table discriminator pattern; if any type of WHERE
-		// conditions are present in the ORM mapping; they should be ignored by Envers; however,
-		// otherwise all other use cases should be applied.
-		if ( !context.isOneToManySingleTableSubclass() ) {
+		// For a foreign-key-backed one-to-many, the collection's where clause belongs to the
+		// target entity table, not the synthetic audit middle table. Real collection/join
+		// table restrictions still apply to their corresponding audit tables.
+		if ( !( context.getCollection().getElement() instanceof OneToMany ) ) {
 			entity.setWhereClause( context.getCollection().getWhere() );
 		}
 
