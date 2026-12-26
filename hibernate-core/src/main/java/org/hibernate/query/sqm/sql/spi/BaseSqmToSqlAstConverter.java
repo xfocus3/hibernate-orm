@@ -9558,6 +9558,10 @@ public abstract class BaseSqmToSqlAstConverter<T extends Statement> extends Base
 	public NullnessPredicate visitIsNullPredicate(SqmNullnessPredicate predicate) {
 		final Expression expression;
 		if ( predicate.getExpression() instanceof SqmEntityValuedSimplePath<?> entityValuedPath ) {
+			final var correlatedIdentifier = correlatedInverseAssociationIdentifier( entityValuedPath );
+			if ( correlatedIdentifier != null ) {
+				return new NullnessPredicate( correlatedIdentifier, predicate.isNegated(), getBooleanType() );
+			}
 			inferrableTypeAccessStack.push( () -> basicType( Object.class ) );
 			expression = withTreatRestriction( prepareReusablePath(
 					entityValuedPath,
@@ -9577,6 +9581,30 @@ public abstract class BaseSqmToSqlAstConverter<T extends Statement> extends Base
 							() -> basicType( Object.class ) );
 		}
 		return new NullnessPredicate( expression, predicate.isNegated(), getBooleanType() );
+	}
+
+	/// A correlated inverse association in a history query cannot be left joined
+	/// as a root of the subquery. Look up the target at the owner's changeset
+	/// without filtering the subquery when the association is absent.
+	private @Nullable Expression correlatedInverseAssociationIdentifier(SqmEntityValuedSimplePath<?> path) {
+		final var lhs = path.getLhs();
+		if ( getLoadQueryInfluencers().isAllRevisions()
+				&& lhs instanceof SqmFrom<?, ?>
+				&& findTableGroupOnCurrentFromClause( lhs.getNavigablePath() ) == null
+				&& findTableGroupOnCurrentFromClause( path.getNavigablePath() ) == null ) {
+			final var owner = getFromClauseIndex().findTableGroup( lhs.getNavigablePath() );
+			if ( owner != null
+					&& resolveMappingModelExpressible( path, getMappingMetamodel(), getFromClauseIndex()::findTableGroup )
+							instanceof ToOneAttributeMapping toOne
+					&& toOne.getSideNature() == ForeignKeyDescriptor.Nature.TARGET
+					&& toOne.getReferencedPropertyName() != null ) {
+				return withTreatRestriction(
+						associationIdentifier( path.getNavigablePath(), getActualTableGroup( owner, path ), toOne ),
+						path
+				);
+			}
+		}
+		return null;
 	}
 
 	@Override
