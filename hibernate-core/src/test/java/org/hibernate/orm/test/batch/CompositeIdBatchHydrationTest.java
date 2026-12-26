@@ -67,7 +67,7 @@ class CompositeIdBatchHydrationTest {
 					assertEquals( 1000L + i, owner.id.longValue() );
 					assertEquals( targetId( i ), owner.value.targetId.longValue() );
 					assertEquals( scopeId( i ), owner.value.scopeId.longValue() );
-					assertEquals( targetId( i ), owner.value.target.id.longValue() );
+					assertEquals( targetId( i ), owner.value.target.getId().longValue() );
 					assertEquals( "value-" + i, owner.value.payload );
 				}
 			} );
@@ -99,7 +99,7 @@ class CompositeIdBatchHydrationTest {
 					final var owner = owners.get( i );
 					assertEquals( 1000L + i, owner.id.longValue() );
 					assertEquals( scopeId( i ), owner.value.scopeId.longValue() );
-					assertEquals( targetId( i ), owner.value.target.id.longValue() );
+					assertEquals( targetId( i ), owner.value.target.getId().longValue() );
 					assertEquals( "value-" + i, owner.value.payload );
 				}
 			} );
@@ -143,6 +143,10 @@ class CompositeIdBatchHydrationTest {
 		@Id
 		Long id;
 		String name;
+
+		public Long getId() {
+			return id;
+		}
 	}
 
 	@Entity(name = "DualMapped")
@@ -202,13 +206,13 @@ class CompositeIdBatchHydrationTest {
 		@Override
 		public boolean equals(Object other) {
 			return other instanceof AssociationId that
-					&& Objects.equals( target == null ? null : target.id, that.target == null ? null : that.target.id )
+					&& Objects.equals( target == null ? null : target.getId(), that.target == null ? null : that.target.getId() )
 					&& Objects.equals( scopeId, that.scopeId );
 		}
 
 		@Override
 		public int hashCode() {
-			return Objects.hash( target == null ? null : target.id, scopeId );
+			return Objects.hash( target == null ? null : target.getId(), scopeId );
 		}
 	}
 
