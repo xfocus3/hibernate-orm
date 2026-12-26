@@ -33,8 +33,12 @@ class ManagedEntityGraphFindTest {
 			final Category category = new Category();
 			category.id = 1L;
 			em.persist( category );
+			final Category secondCategory = new Category();
+			secondCategory.id = 2L;
+			em.persist( secondCategory );
 			final Product product = new Product();
 			product.id = 1L;
+			product.label = "original";
 			product.category = category;
 			em.persist( product );
 			final Item item = new Item();
@@ -83,10 +87,64 @@ class ManagedEntityGraphFindTest {
 		} );
 	}
 
+	@Test
+	void dirtyManagedScalar(EntityManagerFactoryScope scope) {
+		scope.inTransaction( em -> {
+			final Product managed = em.find( Product.class, 1L );
+			managed.label = "changed";
+			final var graph = em.createEntityGraph( Product.class );
+			graph.addAttributeNodes( "items" );
+			final Product result = em.find( Product.class, 1L, Map.of( "jakarta.persistence.loadgraph", graph ) );
+			assertSame( managed, result );
+			assertEquals( "changed", result.label );
+			assertTrue( Hibernate.isInitialized( result.items ) );
+		} );
+	}
+
+	@Test
+	void reassignedManagedToOne(EntityManagerFactoryScope scope) {
+		scope.inTransaction( em -> {
+			final Product managed = em.find( Product.class, 1L );
+			final Category reassigned = em.getReference( Category.class, 2L );
+			managed.category = reassigned;
+			final var graph = em.createEntityGraph( Product.class );
+			graph.addAttributeNodes( "category" );
+			final Product result = em.find( Product.class, 1L, Map.of( "jakarta.persistence.fetchgraph", graph ) );
+			assertSame( managed, result );
+			assertSame( reassigned, result.category );
+			assertTrue( Hibernate.isInitialized( result.category ) );
+		} );
+	}
+
+	@Test
+	void managedFindWithoutGraph(EntityManagerFactoryScope scope) {
+		scope.inTransaction( em -> {
+			final Product managed = em.find( Product.class, 1L );
+			assertSame( managed, em.find( Product.class, 1L ) );
+			assertFalse( Hibernate.isInitialized( managed.items ) );
+			assertFalse( Hibernate.isInitialized( managed.category ) );
+		} );
+	}
+
+	@Test
+	void newlyPersistedManagedEntity(EntityManagerFactoryScope scope) {
+		scope.inTransaction( em -> {
+			final Product managed = new Product();
+			managed.id = 2L;
+			managed.label = "unflushed";
+			em.persist( managed );
+			final var graph = em.createEntityGraph( Product.class );
+			graph.addAttributeNodes( "items" );
+			assertSame( managed, em.find( Product.class, 2L, Map.of( "jakarta.persistence.loadgraph", graph ) ) );
+			assertEquals( "unflushed", managed.label );
+		} );
+	}
+
 	@Entity(name = "GraphFindProduct")
 	public static class Product {
 		@Id
 		Long id;
+		String label;
 		@OneToMany(mappedBy = "product")
 		Set<Item> items = new HashSet<>();
 		@ManyToOne(fetch = FetchType.LAZY)
