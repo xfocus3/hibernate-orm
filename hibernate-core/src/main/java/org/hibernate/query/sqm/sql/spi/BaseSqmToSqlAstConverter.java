@@ -9588,20 +9588,24 @@ public abstract class BaseSqmToSqlAstConverter<T extends Statement> extends Base
 	/// without filtering the subquery when the association is absent.
 	private @Nullable Expression correlatedInverseAssociationIdentifier(SqmEntityValuedSimplePath<?> path) {
 		final var lhs = path.getLhs();
+		final var fromClauseIndex = getFromClauseIndex();
 		if ( getLoadQueryInfluencers().isAllRevisions()
-				&& lhs instanceof SqmFrom<?, ?>
-				&& findTableGroupOnCurrentFromClause( lhs.getNavigablePath() ) == null
-				&& findTableGroupOnCurrentFromClause( path.getNavigablePath() ) == null ) {
-			final var owner = getFromClauseIndex().findTableGroup( lhs.getNavigablePath() );
-			if ( owner != null
-					&& resolveMappingModelExpressible( path, getMappingMetamodel(), getFromClauseIndex()::findTableGroup )
-							instanceof ToOneAttributeMapping toOne
-					&& toOne.getSideNature() == ForeignKeyDescriptor.Nature.TARGET
-					&& toOne.getReferencedPropertyName() != null ) {
-				return withTreatRestriction(
-						associationIdentifier( path.getNavigablePath(), getActualTableGroup( owner, path ), toOne ),
-						path
-				);
+				&& lhs != null
+				&& fromClauseIndex.findTableGroupOnCurrentFromClause( path.getNavigablePath() ) == null ) {
+			final var parent = fromClauseIndex.findTableGroup( lhs.getNavigablePath() );
+			if ( parent != null ) {
+				final var owner = getActualTableGroup( parent, path );
+				if ( fromClauseIndex.findTableGroupOnCurrentFromClause( owner.getNavigablePath() ) == null
+						&& owner.getModelPart().findSubPart(
+								path.getReferencedPathSource().getPathName(),
+								lhs instanceof SqmTreatedPath<?, ?> treatedPath
+										&& treatedPath.getTreatTarget().getPersistenceType() == ENTITY
+										? resolveEntityPersister( (EntityDomainType<?>) treatedPath.getTreatTarget() )
+										: null
+						) instanceof ToOneAttributeMapping toOne
+						&& toOne.usesInverseAuditJoin( path.getNavigablePath(), owner, this ) ) {
+					return withTreatRestriction( associationIdentifier( path.getNavigablePath(), owner, toOne ), path );
+				}
 			}
 		}
 		return null;
