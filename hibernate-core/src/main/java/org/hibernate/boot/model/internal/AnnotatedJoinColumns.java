@@ -347,9 +347,10 @@ public class AnnotatedJoinColumns extends AnnotatedColumns {
 			}
 		}
 		final var table = table( columnOwner );
-//		final List<Selectable> keyColumns = referencedEntity.getKey().getSelectables();
+		// A shared table can have a primary key installed by another mapping.
+		// For the target entity's primary table, use the key of that entity.
 		final var keyColumns =
-				table.getPrimaryKey() == null
+				columnOwner == referencedEntity || table.getPrimaryKey() == null
 						? referencedEntity.getKey().getSelectables()
 						: table.getPrimaryKey().getColumns();
 		boolean explicitColumnReference = false;
