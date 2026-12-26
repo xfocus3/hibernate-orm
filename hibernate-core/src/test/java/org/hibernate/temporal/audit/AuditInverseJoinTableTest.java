@@ -683,6 +683,37 @@ class AuditInverseJoinTableTest {
 	}
 
 	@Test
+	@Jira("https://hibernate.atlassian.net/browse/HHH-21539")
+	void correlatedNullPredicateWithCompositeTargetIdentifier(SessionFactoryScope scope) {
+		change( scope, session -> {
+			final var occupied = new CompositeDesk();
+			occupied.id = 1;
+			session.persist( occupied );
+			final var vacant = new CompositeDesk();
+			vacant.id = 2;
+			session.persist( vacant );
+			final var clerk = new CompositeClerk();
+			clerk.id = new ClerkKey( 11, 12 );
+			clerk.desk = occupied;
+			session.persist( clerk );
+		} );
+		at( scope, AuditLog.ALL_CHANGESETS, session -> {
+			final var direct = "select d.id from CompositeDesk d where d.clerk %s order by d.id";
+			final var correlated = """
+					select d.id from CompositeDesk d
+					where exists (select 1 from CompositeDesk x where x.id = d.id and d.clerk %s)
+					order by d.id
+					""";
+			for ( var query : List.of( direct, correlated ) ) {
+				assertEquals( List.of( 2 ), session.createSelectionQuery( query.formatted( "is null" ), Integer.class )
+						.getResultList() );
+				assertEquals( List.of( 1 ), session.createSelectionQuery( query.formatted( "is not null" ), Integer.class )
+						.getResultList() );
+			}
+		} );
+	}
+
+	@Test
 	void unownedOneToOneAtEachChangeset(SessionFactoryScope scope) {
 		final List<Object> changesets = new ArrayList<>();
 		changesets.add( change( scope, session -> {
