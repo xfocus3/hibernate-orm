@@ -143,6 +143,27 @@ class AuditInverseJoinTableRestrictionTest {
 		}
 	}
 
+	@Test
+	@Jira("https://hibernate.atlassian.net/browse/HHH-21539")
+	void correlatedNullnessRespectsTargetRestrictions(SessionFactoryScope scope) {
+		try ( var session = allChangesets( scope ) ) {
+			final var query = """
+					select d.id from Desk d
+					where exists (select 1 from Desk x where x.id = d.id and d.clerk %s)
+					order by d.id
+					""";
+			assertEquals( List.of( 2, 3 ), session.createSelectionQuery( query.formatted( "is null" ), Integer.class )
+					.getResultList() );
+			assertEquals( List.of( 1 ), session.createSelectionQuery( query.formatted( "is not null" ), Integer.class )
+					.getResultList() );
+			session.enableFilter( "visibleClerks" );
+			assertEquals( List.of( 1, 2, 3 ), session.createSelectionQuery( query.formatted( "is null" ), Integer.class )
+					.getResultList() );
+			assertEquals( List.of(), session.createSelectionQuery( query.formatted( "is not null" ), Integer.class )
+					.getResultList() );
+		}
+	}
+
 	private static Session allChangesets(SessionFactoryScope scope) {
 		return scope.getSessionFactory().withOptions().atChangeset( AuditLog.ALL_CHANGESETS ).openSession();
 	}
