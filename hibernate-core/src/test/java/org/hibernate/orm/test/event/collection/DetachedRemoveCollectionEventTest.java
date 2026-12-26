@@ -12,11 +12,12 @@ import org.hibernate.testing.orm.junit.SessionFactoryScope;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-@DomainModel(xmlMappings = "org/hibernate/orm/test/event/collection/association/unidirectional/onetomany/UnidirectionalOneToManySetMapping.hbm.xml")
+@DomainModel(xmlMappings = "org/hibernate/orm/test/event/collection/association/unidirectional/onetomany/UnidirectionalOneToManySetMapping.orm.xml")
 @SessionFactory
 class DetachedRemoveCollectionEventTest {
 	@AfterEach
@@ -67,12 +68,18 @@ class DetachedRemoveCollectionEventTest {
 
 	private static void assertEvents(EventSink sink, Long ownerId) {
 		final var posts = sink.getEvents().stream().filter( PostCollectionRemoveEvent.class::isInstance ).toList();
-		assertEquals( 1, posts.size(), sink.getEvents().toString() );
-		assertEquals( ownerId, posts.get( 0 ).getAffectedOwnerIdOrNull() );
-		assertNotNull( posts.get( 0 ).getCollection(), "PostCollectionRemoveEvent collection" );
 		final var pres = sink.getEvents().stream().filter( PreCollectionRemoveEvent.class::isInstance ).toList();
-		assertEquals( 1, pres.size(), sink.getEvents().toString() );
-		assertEquals( ownerId, pres.get( 0 ).getAffectedOwnerIdOrNull() );
-		assertNotNull( pres.get( 0 ).getCollection(), "PreCollectionRemoveEvent collection" );
+		assertAll(
+				() -> {
+					assertEquals( 1, posts.size(), "PostCollectionRemoveEvent count: " + sink.getEvents() );
+					assertEquals( ownerId, posts.get( 0 ).getAffectedOwnerIdOrNull() );
+					assertNotNull( posts.get( 0 ).getCollection(), "PostCollectionRemoveEvent collection" );
+				},
+				() -> {
+					assertEquals( 1, pres.size(), "PreCollectionRemoveEvent count: " + sink.getEvents() );
+					assertEquals( ownerId, pres.get( 0 ).getAffectedOwnerIdOrNull() );
+					assertNotNull( pres.get( 0 ).getCollection(), "PreCollectionRemoveEvent collection" );
+				}
+		);
 	}
 }
