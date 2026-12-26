@@ -1020,6 +1020,13 @@ public class ToOneAttributeMapping
 		return hasJoinTable;
 	}
 
+	/// Whether this association uses the inverse audit join table at the owner's changeset.
+	public boolean usesInverseAuditJoin(NavigablePath path, TableGroup owner, SqlAstCreationState creationState) {
+		return auditOwner != null
+				&& creationState.getLoadQueryInfluencers().isAllRevisions()
+				&& targetRead( owner, path, creationState ) != TargetRead.CURRENT;
+	}
+
 	/**
 	 * The join table is versioned with the owning entity. Keep the association
 	 * itself since its foreign key might still be awaiting initialization.
