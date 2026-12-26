@@ -92,6 +92,16 @@ public class ListInitializer extends AbstractImmediateCollectionInitializer<Abst
 			for ( int i = loadingState.size(); i <= position; ++i ) {
 				loadingState.add( i, null );
 			}
+			final Object previous = loadingState.get( position );
+			if ( previous != null && previous != element ) {
+				final var collectionDescriptor = getInitializingCollectionDescriptor();
+				if ( collectionDescriptor.isOneToMany()
+						&& !collectionDescriptor.getElementType().isEqual(
+								previous, element, rowProcessingState.getSession().getFactory() ) ) {
+					throw new HibernateException( "Conflicting values for list index " + index + " while reading: "
+							+ getCollectionAttributeMapping().getNavigableRole() );
+				}
+			}
 			loadingState.set( position, element );
 		}
 		// else if the element is null, then NotFoundAction must be IGNORE
