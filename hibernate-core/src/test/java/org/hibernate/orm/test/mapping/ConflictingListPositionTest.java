@@ -17,7 +17,9 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
+import org.hibernate.Hibernate;
 import org.hibernate.HibernateException;
+import org.hibernate.collection.spi.PersistentCollection;
 import org.hibernate.testing.orm.junit.DomainModel;
 import org.hibernate.testing.orm.junit.JiraKey;
 import org.hibernate.testing.orm.junit.SessionFactory;
@@ -82,7 +84,10 @@ class ConflictingListPositionTest {
 			final var second = session.find( Child.class, 22 );
 			assertThat( first ).isEqualTo( second );
 			assertThat( first.id ).isNotEqualTo( second.id );
-			session.find( Owner.class, 2 ).children.size();
+			final var owner = Hibernate.unproxy( session.find( Owner.class, 2 ), Owner.class );
+			assertThat( owner.children ).isInstanceOf( PersistentCollection.class );
+			assertThat( Hibernate.isInitialized( owner.children ) ).isFalse();
+			owner.children.size();
 		} ) ).isInstanceOf( HibernateException.class ).hasMessageContaining( "list index" );
 	}
 
