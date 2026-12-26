@@ -60,6 +60,38 @@ class EnumArrayParameterTest {
 		} );
 	}
 
+	@Test
+	void mixedEnumArrayParameters(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var query = session.createSelectionQuery(
+					"select array_contains(:s, e.stringValue), array_contains(:o, e.ordinalValue) from EnumEntity e",
+					Object[].class );
+			final Object[] first = query.setParameter( "s", new Status[] { Status.A } )
+					.setParameter( "o", new Status[] { Status.B } ).getSingleResult();
+			assertEquals( true, first[0] );
+			assertEquals( false, first[1] );
+			final Object[] second = query.setParameter( "s", new Status[] { Status.C } )
+					.setParameter( "o", new Status[] { Status.A } ).getSingleResult();
+			assertEquals( false, second[0] );
+			assertEquals( true, second[1] );
+		} );
+	}
+
+	@Test
+	void sameParameterInBothMappings(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final var query = session.createSelectionQuery(
+					"select array_contains(:p, e.stringValue), array_contains(:p, e.ordinalValue) from EnumEntity e",
+					Object[].class );
+			final Object[] included = query.setParameter( "p", new Status[] { Status.A } ).getSingleResult();
+			assertEquals( true, included[0] );
+			assertEquals( true, included[1] );
+			final Object[] excluded = query.setParameter( "p", new Status[] { Status.B } ).getSingleResult();
+			assertEquals( false, excluded[0] );
+			assertEquals( false, excluded[1] );
+		} );
+	}
+
 	@Entity(name = "EnumEntity")
 	static class EnumEntity {
 		@Id
