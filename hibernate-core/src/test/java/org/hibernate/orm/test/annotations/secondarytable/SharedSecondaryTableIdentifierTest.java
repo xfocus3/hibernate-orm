@@ -17,6 +17,7 @@ import org.hibernate.testing.orm.junit.Jpa;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @Jpa(annotatedClasses = { SharedSecondaryTableIdentifierTest.Parent.class, SharedSecondaryTableIdentifierTest.Related.class, SharedSecondaryTableIdentifierTest.Child.class })
@@ -27,7 +28,9 @@ class SharedSecondaryTableIdentifierTest {
 			final Related related = new Related();
 			em.persist( related );
 			final Parent parent = new Parent();
-			parent.id = 1L;
+			parent.id = 123L;
+			assertNotEquals( parent.id, related.id );
+			parent.name = "parent";
 			parent.related = related;
 			em.persist( parent );
 			final Child child = new Child();
@@ -39,7 +42,15 @@ class SharedSecondaryTableIdentifierTest {
 		scope.inTransaction( em -> {
 			final Child child = em.find( Child.class, childId );
 			assertNotNull( child );
-			assertEquals( 1L, em.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier( child.parent ) );
+			assertEquals( 123L, em.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier( child.parent ) );
+			assertEquals( 123L, ( (Number) em.createNativeQuery(
+					"select PARENT_ID from shared_secondary_child where id = :id" )
+					.setParameter( "id", childId )
+					.getSingleResult() ).longValue() );
+			assertEquals( "parent", em.createQuery(
+					"select c.parent.name from SharedSecondaryChild c where c.id = :id", String.class )
+					.setParameter( "id", childId )
+					.getSingleResult() );
 		} );
 	}
 
@@ -49,6 +60,9 @@ class SharedSecondaryTableIdentifierTest {
 		@Id
 		@Column(name = "ID")
 		Long id;
+
+		@Column(name = "PARENT_NAME")
+		String name;
 
 		@ManyToOne(fetch = FetchType.LAZY)
 		@JoinColumn(name = "RELATED_ID")
