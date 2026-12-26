@@ -57,6 +57,30 @@ class TargetRestrictionAuditTest {
 		} );
 	}
 
+	@Test
+	void liveCollectionStillAppliesTargetRestriction(EntityManagerFactoryScope scope) {
+		final Long accountId = scope.fromTransaction( em -> {
+			final var account = new Account();
+			em.persist( account );
+			final var visible = new Letter();
+			visible.content = "Visible";
+			em.persist( visible );
+			final var deleted = new Letter();
+			deleted.content = "Deleted";
+			deleted.deleted = true;
+			em.persist( deleted );
+			account.letters.add( visible );
+			account.letters.add( deleted );
+			return account.id;
+		} );
+
+		scope.inTransaction( em -> {
+			final var account = em.find( Account.class, accountId );
+			assertEquals( 1, account.letters.size() );
+			assertEquals( "Visible", account.letters.iterator().next().content );
+		} );
+	}
+
 	@Entity(name = "RestrictedLetterAccount")
 	@Table(name = "restricted_letter_account")
 	@Audited
