@@ -13,6 +13,7 @@ import org.hibernate.engine.spi.EntityHolder;
 import org.hibernate.engine.spi.EntityKey;
 import org.hibernate.engine.spi.PersistenceContext;
 import org.hibernate.engine.spi.PersistentAttributeInterceptable;
+import org.hibernate.engine.spi.Status;
 import org.hibernate.event.spi.EventSource;
 import org.hibernate.event.spi.LoadEvent;
 import org.hibernate.event.spi.LoadEventListener;
@@ -567,6 +568,13 @@ public class DefaultLoadEventListener implements LoadEventListener {
 			if ( entity != null ) {
 				if ( persistenceContextEntry.isManaged() ) {
 					initializeIfNecessary( entity );
+					if ( options == GET && persister.isAffectedByEntityGraph( session.getLoadQueryInfluencers() ) ) {
+						final var entry = session.getPersistenceContextInternal().getEntry( entity );
+						if ( entry != null && entry.isExistsInDatabase()
+								&& ( entry.getStatus() == Status.MANAGED || entry.getStatus() == Status.READ_ONLY ) ) {
+							loadFromDatasource( event, persister );
+						}
+					}
 					return entity;
 				}
 				else {
