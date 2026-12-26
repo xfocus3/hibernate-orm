@@ -633,6 +633,29 @@ class AuditInverseJoinTableTest {
 		} );
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "is null,2", "is not null,1" })
+	@Jira("https://hibernate.atlassian.net/browse/HHH-21539")
+	void correlatedInverseOneToOneNullPredicate(String predicate, int expectedDesk, SessionFactoryScope scope) {
+		change( scope, session -> {
+			final var desk = new Desk( 1 );
+			session.persist( desk );
+			session.persist( new Desk( 2 ) );
+			session.persist( new Clerk( 11, desk ) );
+		} );
+		at( scope, AuditLog.ALL_CHANGESETS, session -> {
+			assertEquals( List.of( expectedDesk ), session.createSelectionQuery(
+					"select d.id from Desk d where d.clerk " + predicate + " order by d.id", Integer.class )
+					.getResultList() );
+			assertEquals( List.of( expectedDesk ), session.createSelectionQuery(
+					"""
+					select d.id from Desk d
+					where exists (select 1 from Desk x where x.id = d.id and d.clerk %s)
+					order by d.id
+					""".formatted( predicate ), Integer.class ).getResultList() );
+		} );
+	}
+
 	@Test
 	void unownedOneToOneAtEachChangeset(SessionFactoryScope scope) {
 		final List<Object> changesets = new ArrayList<>();
