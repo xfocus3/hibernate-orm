@@ -76,6 +76,17 @@ class ConflictingListPositionTest {
 	}
 
 	@Test
+	void conflictingIdentifiersAreNotHiddenByDomainEquality(SessionFactoryScope scope) {
+		assertThatThrownBy( () -> scope.inTransaction( session -> {
+			final var first = session.find( Child.class, 21 );
+			final var second = session.find( Child.class, 22 );
+			assertThat( first ).isEqualTo( second );
+			assertThat( first.id ).isNotEqualTo( second.id );
+			session.find( Owner.class, 2 ).children.size();
+		} ) ).isInstanceOf( HibernateException.class ).hasMessageContaining( "list index" );
+	}
+
+	@Test
 	void conflictingPositionOnLazyLoad(SessionFactoryScope scope) {
 		assertThatThrownBy( () -> scope.inTransaction( session -> {
 			final var owner = session.find( Owner.class, 2 );
@@ -123,5 +134,16 @@ class ConflictingListPositionTest {
 		@ManyToOne(fetch = FetchType.LAZY)
 		@JoinColumn(name = "owner_id")
 		Owner owner;
+
+		// Different database rows may compare equal according to application semantics.
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof Child;
+		}
+
+		@Override
+		public int hashCode() {
+			return 1;
+		}
 	}
 }
