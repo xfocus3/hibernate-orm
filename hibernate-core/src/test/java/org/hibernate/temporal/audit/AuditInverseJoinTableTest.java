@@ -672,13 +672,20 @@ class AuditInverseJoinTableTest {
 			session.find( Team.class, 1 ).name = "vacant";
 		} );
 		at( scope, AuditLog.ALL_CHANGESETS, session -> {
-			final var query = """
+			final var direct = """
+					select changesetId(t), d.id from Team t join t.desks d
+					where d.clerk %s
+					order by changesetId(t)
+					""";
+			final var correlated = """
 					select changesetId(t), d.id from Team t join t.desks d
 					where exists (select 1 from Desk x where x.id = d.id and d.clerk %s)
 					order by changesetId(t)
 					""";
-			assertEquals( List.of( row( vacant, 1 ) ), rows( session, query.formatted( "is null" ) ) );
-			assertEquals( List.of( row( first, 1 ) ), rows( session, query.formatted( "is not null" ) ) );
+			for ( var query : List.of( direct, correlated ) ) {
+				assertEquals( List.of( row( vacant, 1 ) ), rows( session, query.formatted( "is null" ) ) );
+				assertEquals( List.of( row( first, 1 ) ), rows( session, query.formatted( "is not null" ) ) );
+			}
 		} );
 	}
 
