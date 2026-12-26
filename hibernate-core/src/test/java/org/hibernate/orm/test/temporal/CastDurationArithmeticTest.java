@@ -46,6 +46,28 @@ class CastDurationArithmeticTest {
 	}
 
 	@Test
+	void scaledDuration(SessionFactoryScope scope) {
+		scope.inTransaction( session -> assertEquals( MOMENT.minus( DELTA.multipliedBy( 2 ) ), session.createSelectionQuery(
+				"select e.moment - 2 * cast(:p as Duration) from DurationArithmeticEvent e", LocalDateTime.class )
+				.setParameter( "p", DELTA ).getSingleResult() ) );
+	}
+
+	@Test
+	void fractionalDuration(SessionFactoryScope scope) {
+		final var delta = Duration.ofMillis( 123 );
+		scope.inTransaction( session -> assertEquals( MOMENT.plus( delta ), session.createSelectionQuery(
+				"select e.moment + cast(:p as Duration) from DurationArithmeticEvent e", LocalDateTime.class )
+				.setParameter( "p", delta ).getSingleResult() ) );
+	}
+
+	@Test
+	void castDurationPath(SessionFactoryScope scope) {
+		scope.inTransaction( session -> assertEquals( MOMENT.plus( DELTA ), session.createSelectionQuery(
+				"select e.moment + cast(e.delta as Duration) from DurationArithmeticEvent e", LocalDateTime.class )
+				.getSingleResult() ) );
+	}
+
+	@Test
 	void literalDuration(SessionFactoryScope scope) {
 		scope.inTransaction( session -> assertEquals( MOMENT.plus( DELTA ), session.createSelectionQuery(
 				"select e.moment + 2 hour from DurationArithmeticEvent e", LocalDateTime.class ).getSingleResult() ) );
@@ -62,6 +84,7 @@ class CastDurationArithmeticTest {
 		@Id
 		Long id;
 		LocalDateTime moment;
+		Duration delta;
 
 		Event() {
 		}
@@ -69,6 +92,7 @@ class CastDurationArithmeticTest {
 		Event(Long id, LocalDateTime moment) {
 			this.id = id;
 			this.moment = moment;
+			this.delta = DELTA;
 		}
 	}
 }
