@@ -1,5 +1,6 @@
 package org.hibernate.orm.test.batch;
 
+import org.hibernate.StaleObjectStateException;
 import org.hibernate.cfg.AvailableSettings;
 import org.hibernate.engine.jdbc.JdbcLogging;
 
@@ -21,6 +22,7 @@ import jakarta.persistence.Inheritance;
 import jakarta.persistence.InheritanceType;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SessionFactory
 @DomainModel(annotatedClasses = {
@@ -89,6 +91,60 @@ public class LegacyJoinedBatchRowCountTest {
 			assertThat( session.find( LeafEntity.class, 2L ).nickname ).isEqualTo( "second changed" );
 		} );
 		assertThat( trigger.wasTriggered() ).as( "Unexpected row count warning" ).isFalse();
+	}
+
+	@Test
+	void sparseBatchThenHomogeneousBatch(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			for ( long id = 3; id <= 5; id++ ) {
+				session.persist( new LeafEntity( id ) );
+			}
+		} );
+		scope.inTransaction( session -> {
+			session.find( LeafEntity.class, 1L ).nickname = "leaf one";
+			session.find( LeafEntity.class, 2L ).baseName = "root two";
+			session.find( LeafEntity.class, 3L ).nickname = "leaf three";
+			session.find( LeafEntity.class, 4L ).nickname = "leaf four";
+			session.find( LeafEntity.class, 5L ).nickname = "leaf five";
+		} );
+		scope.inTransaction( session -> {
+			assertThat( session.find( LeafEntity.class, 1L ).nickname ).isEqualTo( "leaf one" );
+			assertThat( session.find( LeafEntity.class, 2L ).baseName ).isEqualTo( "root two" );
+			assertThat( session.find( LeafEntity.class, 3L ).nickname ).isEqualTo( "leaf three" );
+			assertThat( session.find( LeafEntity.class, 4L ).nickname ).isEqualTo( "leaf four" );
+			assertThat( session.find( LeafEntity.class, 5L ).nickname ).isEqualTo( "leaf five" );
+		} );
+		assertThat( trigger.wasTriggered() ).as( "Unexpected row count warning across batch boundaries" ).isFalse();
+	}
+
+	@Test
+	void staleRowUsesTheEntityAtTheActualStatementPosition(SessionFactoryScope scope) {
+		scope.inSession( session -> {
+			final var transaction = session.beginTransaction();
+			try {
+				final var first = session.find( LeafEntity.class, 1L );
+				final var second = session.find( LeafEntity.class, 2L );
+				session.doWork( connection -> {
+					try (var statement = connection.prepareStatement( "delete from BatchCountLeaf where id = ?" )) {
+						statement.setLong( 1, 2L );
+						assertThat( statement.executeUpdate() ).isEqualTo( 1 );
+					}
+				} );
+				first.baseName = "root changed";
+				second.nickname = "leaf changed";
+				assertThatThrownBy( session::flush ).satisfies( exception -> {
+					Throwable cause = exception;
+					while ( cause != null && !(cause instanceof StaleObjectStateException) ) {
+						cause = cause.getCause();
+					}
+					assertThat( cause ).isInstanceOfSatisfying( StaleObjectStateException.class,
+							stale -> assertThat( stale.getIdentifier() ).isEqualTo( 2L ) );
+				} );
+			}
+			finally {
+				transaction.rollback();
+			}
+		} );
 	}
 
 	@Entity(name = "BatchCountRoot")
