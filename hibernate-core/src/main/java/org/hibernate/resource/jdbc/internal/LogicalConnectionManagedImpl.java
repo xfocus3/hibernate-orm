@@ -321,7 +321,7 @@ public class LogicalConnectionManagedImpl extends AbstractLogicalConnectionImple
 
 	public @Nonnull ConnectionReleaseMode resolvedConnectionReleaseMode() {
 		final var releaseMode = connectionHandlingMode.getReleaseMode();
-		if ( releaseMode == AFTER_TRANSACTION
+		if ( ( releaseMode == AFTER_TRANSACTION || releaseMode == BEFORE_TRANSACTION_COMPLETION )
 			&& !jdbcSessionOwner.getTransactionCoordinator().isTransactionActive() ) {
 			// means we've autocommitted and the transaction ended after the statement
 			// hence we should treat it as if "after statement":
