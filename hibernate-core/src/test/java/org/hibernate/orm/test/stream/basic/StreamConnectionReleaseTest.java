@@ -131,6 +131,65 @@ public class StreamConnectionReleaseTest {
 		} );
 	}
 
+	@Test
+	@JiraKey( "HHH-14138" )
+	void nestedQueryDuringStreamOutsideTransaction(SessionFactoryScope scope) {
+		scope.inSession( session -> {
+			assertThat( session.getTransaction().isActive() ).isFalse();
+			final List<Integer> ids = new ArrayList<>();
+			try (Stream<MyEntity> stream = session.createQuery( "from MyEntity order by id", MyEntity.class ).getResultStream()) {
+				stream.forEach( entity -> {
+					assertThat( session.createQuery( "select count(e) from MyEntity e", Long.class ).getSingleResult() )
+							.isEqualTo( 5L );
+					ids.add( entity.id );
+				} );
+				assertThat( ids ).containsExactly( 0, 1, 2, 3, 4 );
+			}
+			assertThat( session.getJdbcCoordinator().getLogicalConnection().getResourceRegistry().hasRegisteredResources() )
+					.isFalse();
+			assertThat( session.getJdbcCoordinator().getLogicalConnection().isPhysicallyConnected() ).isFalse();
+		} );
+	}
+
+	@Test
+	@JiraKey( "HHH-14138" )
+	void nestedNativeQueryDuringScrollOutsideTransaction(SessionFactoryScope scope) {
+		scope.inSession( session -> {
+			assertThat( session.getTransaction().isActive() ).isFalse();
+			final List<Integer> ids = new ArrayList<>();
+			try (var results = session.createQuery( "from MyEntity order by id", MyEntity.class ).scroll()) {
+				while ( results.next() ) {
+					assertThat( session.createNativeQuery( "select id from MyEntity where id = 0", Integer.class )
+							.getSingleResult() ).isZero();
+					ids.add( results.get().id );
+				}
+				assertThat( ids ).containsExactly( 0, 1, 2, 3, 4 );
+			}
+			assertThat( session.getJdbcCoordinator().getLogicalConnection().getResourceRegistry().hasRegisteredResources() )
+					.isFalse();
+			assertThat( session.getJdbcCoordinator().getLogicalConnection().isPhysicallyConnected() ).isFalse();
+		} );
+	}
+
+	@Test
+	@JiraKey( "HHH-14138" )
+	void nestedQueryDuringScrollInTransaction(SessionFactoryScope scope) {
+		scope.inTransaction( session -> {
+			final List<Integer> ids = new ArrayList<>();
+			try (var results = session.createQuery( "from MyEntity order by id", MyEntity.class ).scroll()) {
+				while ( results.next() ) {
+					assertThat( session.createQuery( "select count(e) from MyEntity e", Long.class ).getSingleResult() )
+							.isEqualTo( 5L );
+					ids.add( results.get().id );
+				}
+				assertThat( ids ).containsExactly( 0, 1, 2, 3, 4 );
+			}
+			assertThat( session.getJdbcCoordinator().getLogicalConnection().getResourceRegistry().hasRegisteredResources() )
+					.isFalse();
+			assertThat( session.getJdbcCoordinator().getLogicalConnection().isPhysicallyConnected() ).isTrue();
+		} );
+	}
+
 	@Entity(name = "MyEntity")
 	public static class MyEntity {
 		@Id
