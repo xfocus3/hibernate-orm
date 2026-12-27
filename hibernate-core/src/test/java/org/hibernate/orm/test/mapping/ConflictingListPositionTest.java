@@ -17,7 +17,9 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
+import org.hibernate.Hibernate;
 import org.hibernate.HibernateException;
+import org.hibernate.collection.spi.PersistentCollection;
 import org.hibernate.testing.orm.junit.DomainModel;
 import org.hibernate.testing.orm.junit.JiraKey;
 import org.hibernate.testing.orm.junit.SessionFactory;
@@ -43,17 +45,19 @@ class ConflictingListPositionTest {
 			invalid.tags.addAll( List.of( "tag-a", "tag-b" ) );
 			session.persist( invalid );
 			session.flush();
-			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (11, 1, 0), (12, 1, 1), (21, 2, 0), (22, 2, 0)" )
-					.executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (11, 1, 0)" ).executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (12, 1, 1)" ).executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (21, 2, 0)" ).executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (22, 2, 0)" ).executeUpdate();
 		} );
 	}
 
 	@AfterEach
 	void cleanup(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
-			session.createNativeMutationQuery( "delete from order_test_child" ).executeUpdate();
-			session.createNativeMutationQuery( "delete from order_test_tags" ).executeUpdate();
-			session.createNativeMutationQuery( "delete from order_test_owner" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from order_test_child where owner_id in (1, 2)" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from order_test_tags where owner_id in (1, 2)" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from order_test_owner where id in (1, 2)" ).executeUpdate();
 		} );
 	}
 
@@ -73,6 +77,20 @@ class ConflictingListPositionTest {
 			assertThat( owner.tags ).containsExactlyInAnyOrder( "tag-a", "tag-b" );
 			assertThat( owner.children ).extracting( child -> child.id ).containsExactly( 11, 12 );
 		} );
+	}
+
+	@Test
+	void conflictingIdentifiersAreNotHiddenByDomainEquality(SessionFactoryScope scope) {
+		assertThatThrownBy( () -> scope.inTransaction( session -> {
+			final var first = session.find( Child.class, 21 );
+			final var second = session.find( Child.class, 22 );
+			assertThat( first ).isEqualTo( second );
+			assertThat( first.id ).isNotEqualTo( second.id );
+			final var owner = Hibernate.unproxy( session.find( Owner.class, 2 ), Owner.class );
+			assertThat( owner.children ).isInstanceOf( PersistentCollection.class );
+			assertThat( Hibernate.isInitialized( owner.children ) ).isFalse();
+			owner.children.size();
+		} ) ).isInstanceOf( HibernateException.class ).hasMessageContaining( "list index" );
 	}
 
 	@Test
@@ -123,5 +141,16 @@ class ConflictingListPositionTest {
 		@ManyToOne(fetch = FetchType.LAZY)
 		@JoinColumn(name = "owner_id")
 		Owner owner;
+
+		// Different database rows may compare equal according to application semantics.
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof Child;
+		}
+
+		@Override
+		public int hashCode() {
+			return 1;
+		}
 	}
 }
