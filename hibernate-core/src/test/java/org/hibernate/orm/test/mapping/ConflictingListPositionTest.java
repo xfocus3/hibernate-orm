@@ -45,17 +45,19 @@ class ConflictingListPositionTest {
 			invalid.tags.addAll( List.of( "tag-a", "tag-b" ) );
 			session.persist( invalid );
 			session.flush();
-			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (11, 1, 0), (12, 1, 1), (21, 2, 0), (22, 2, 0)" )
-					.executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (11, 1, 0)" ).executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (12, 1, 1)" ).executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (21, 2, 0)" ).executeUpdate();
+			session.createNativeMutationQuery( "insert into order_test_child (id, owner_id, list_pos) values (22, 2, 0)" ).executeUpdate();
 		} );
 	}
 
 	@AfterEach
 	void cleanup(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
-			session.createNativeMutationQuery( "delete from order_test_child" ).executeUpdate();
-			session.createNativeMutationQuery( "delete from order_test_tags" ).executeUpdate();
-			session.createNativeMutationQuery( "delete from order_test_owner" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from order_test_child where owner_id in (1, 2)" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from order_test_tags where owner_id in (1, 2)" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from order_test_owner where id in (1, 2)" ).executeUpdate();
 		} );
 	}
 
