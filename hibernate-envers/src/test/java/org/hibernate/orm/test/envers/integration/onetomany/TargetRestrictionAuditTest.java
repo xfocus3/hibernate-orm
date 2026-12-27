@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import org.hibernate.annotations.SQLRestriction;
+import org.hibernate.envers.AuditJoinTable;
 import org.hibernate.envers.AuditReaderFactory;
 import org.hibernate.envers.Audited;
 import org.hibernate.testing.envers.junit.EnversTest;
@@ -67,7 +68,7 @@ class TargetRestrictionAuditTest {
 			em.persist( visible );
 			final var deleted = new Letter();
 			deleted.content = "Deleted";
-			deleted.deleted = true;
+			deleted.deleted = 1;
 			em.persist( deleted );
 			account.letters.add( visible );
 			account.letters.add( deleted );
@@ -90,18 +91,19 @@ class TargetRestrictionAuditTest {
 		Long id;
 		@OneToMany
 		@JoinColumn(name = "account_id")
+		@AuditJoinTable(name = "restricted_account_letter_AUD")
 		Set<Letter> letters = new HashSet<>();
 	}
 
 	@Entity(name = "RestrictedLetter")
 	@Table(name = "restricted_letter")
 	@Audited
-	@SQLRestriction("NOT deleted")
+	@SQLRestriction("deleted = 0")
 	public static class Letter {
 		@Id
 		@GeneratedValue(strategy = GenerationType.IDENTITY)
 		Long id;
 		String content;
-		boolean deleted;
+		int deleted;
 	}
 }
