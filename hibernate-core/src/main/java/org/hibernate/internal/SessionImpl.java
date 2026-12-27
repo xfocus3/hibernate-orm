@@ -571,7 +571,11 @@ public class SessionImpl
 	@Override
 	public void afterOperation(boolean success) {
 		if ( !isTransactionInProgress() && !isDelayAfterTransaction() ) {
-			getJdbcCoordinator().afterTransaction();
+			final var jdbcCoordinator = getJdbcCoordinator();
+			// A nested nontransactional query must not close an open scroll or stream.
+			if ( !jdbcCoordinator.getLogicalConnection().getResourceRegistry().hasRegisteredResources() ) {
+				jdbcCoordinator.afterTransaction();
+			}
 		}
 	}
 
