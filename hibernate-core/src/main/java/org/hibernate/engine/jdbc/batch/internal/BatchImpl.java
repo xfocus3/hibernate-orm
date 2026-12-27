@@ -311,7 +311,9 @@ public class BatchImpl implements GroupedBatch {
 				}
 				final String sql = statementDetails.getSqlString();
 				final var statement = statementDetails.getStatement();
-				if ( statement != null ) {
+				final var skippedPositions = getSkippedPositions( statementDetails );
+				// A statement retained after an implicit execution may have no rows in this batch.
+				if ( statement != null && ( skippedPositions == null || skippedPositions.cardinality() < batchPosition ) ) {
 					try {
 						if ( statementDetails.getMutatingTableDetails().shouldCheckRowCount() ) {
 							final var eventMonitor = jdbcSessionOwner.getEventMonitor();
