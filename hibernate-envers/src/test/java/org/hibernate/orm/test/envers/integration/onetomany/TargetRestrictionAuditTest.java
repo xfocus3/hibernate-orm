@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import org.hibernate.annotations.SQLRestriction;
+import org.hibernate.envers.AuditJoinTable;
 import org.hibernate.envers.AuditReaderFactory;
 import org.hibernate.envers.Audited;
 import org.hibernate.testing.envers.junit.EnversTest;
@@ -57,6 +58,30 @@ class TargetRestrictionAuditTest {
 		} );
 	}
 
+	@Test
+	void liveCollectionStillAppliesTargetRestriction(EntityManagerFactoryScope scope) {
+		final Long accountId = scope.fromTransaction( em -> {
+			final var account = new Account();
+			em.persist( account );
+			final var visible = new Letter();
+			visible.content = "Visible";
+			em.persist( visible );
+			final var deleted = new Letter();
+			deleted.content = "Deleted";
+			deleted.deleted = 1;
+			em.persist( deleted );
+			account.letters.add( visible );
+			account.letters.add( deleted );
+			return account.id;
+		} );
+
+		scope.inTransaction( em -> {
+			final var account = em.find( Account.class, accountId );
+			assertEquals( 1, account.letters.size() );
+			assertEquals( "Visible", account.letters.iterator().next().content );
+		} );
+	}
+
 	@Entity(name = "RestrictedLetterAccount")
 	@Table(name = "restricted_letter_account")
 	@Audited
@@ -66,18 +91,19 @@ class TargetRestrictionAuditTest {
 		Long id;
 		@OneToMany
 		@JoinColumn(name = "account_id")
+		@AuditJoinTable(name = "restricted_account_letter_AUD")
 		Set<Letter> letters = new HashSet<>();
 	}
 
 	@Entity(name = "RestrictedLetter")
 	@Table(name = "restricted_letter")
 	@Audited
-	@SQLRestriction("NOT deleted")
+	@SQLRestriction("deleted = 0")
 	public static class Letter {
 		@Id
 		@GeneratedValue(strategy = GenerationType.IDENTITY)
 		Long id;
 		String content;
-		boolean deleted;
+		int deleted;
 	}
 }
