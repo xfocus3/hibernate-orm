@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -56,6 +57,7 @@ public class BatchImpl implements GroupedBatch {
 	private final LinkedHashSet<BatchObserver> observers = new LinkedHashSet<>();
 	private final @Nullable Binding[] valueBindings;
 	private @Nullable Map<PreparedStatementDetails, MultiRowStatement> multiRowStatements;
+	private @Nullable Map<PreparedStatementDetails, BitSet> skippedBatchPositions;
 
 	private int batchPosition;
 	private boolean batchExecuted;
@@ -137,6 +139,11 @@ public class BatchImpl implements GroupedBatch {
 			getStatementGroup().forEachStatement( (tableName, statementDetails) -> {
 				if ( inclusionChecker != null
 						&& !inclusionChecker.include( statementDetails.getMutatingTableDetails() ) ) {
+					if ( skippedBatchPositions == null ) {
+						skippedBatchPositions = new IdentityHashMap<>();
+					}
+					skippedBatchPositions.computeIfAbsent( statementDetails, details -> new BitSet() )
+							.set( batchPosition );
 					if ( loggerTraceEnabled ) {
 						MODEL_MUTATION_LOGGER.skippingAddBatchForTable(
 								statementDetails.getMutatingTableDetails().getTableName(),
@@ -365,12 +372,26 @@ public class BatchImpl implements GroupedBatch {
 			// When no value bindings are available, this statement is not retryable
 			throw batchUpdateException;
 		}
+		final var skippedPositions = getSkippedPositions( statementDetails );
+		final int[] bindingPositions;
 		int availableValueBindings = 0;
-		for ( Binding valueBinding : valueBindings ) {
-			if ( valueBinding == null ) {
-				break;
+		if ( skippedPositions == null ) {
+			bindingPositions = null;
+			for ( Binding valueBinding : valueBindings ) {
+				if ( valueBinding == null ) {
+					break;
+				}
+				availableValueBindings++;
 			}
-			availableValueBindings++;
+		}
+		else {
+			availableValueBindings = batchPosition - skippedPositions.cardinality();
+			bindingPositions = new int[availableValueBindings];
+			int position = skippedPositions.nextClearBit( 0 );
+			for ( int i = 0; i < availableValueBindings; i++ ) {
+				bindingPositions[i] = position;
+				position = skippedPositions.nextClearBit( position + 1 );
+			}
 		}
 		int[] updateCounts = batchUpdateException.getUpdateCounts();
 		int[] finalUpdateCounts;
@@ -402,7 +423,8 @@ public class BatchImpl implements GroupedBatch {
 						final String sqlString = statementDetails.getSqlString();
 						sqlStatementLogger.logStatement( sqlString );
 						statementObserver.performingSql( sqlString, retryBatchPosition++ );
-						valueBindings[valueBindingToRetry].jdbcValueBindings.beforeStatement( statementDetails );
+						valueBindings[bindingPositions == null ? valueBindingToRetry : bindingPositions[valueBindingToRetry]]
+								.jdbcValueBindings.beforeStatement( statementDetails );
 						try {
 							statement.addBatch();
 						}
@@ -421,7 +443,8 @@ public class BatchImpl implements GroupedBatch {
 					final String sqlString = statementDetails.getSqlString();
 					sqlStatementLogger.logStatement( sqlString );
 					statementObserver.performingSql( sqlString, retryBatchPosition++ );
-					valueBindings[i].jdbcValueBindings.beforeStatement( statementDetails );
+					valueBindings[bindingPositions == null ? i : bindingPositions[i]]
+							.jdbcValueBindings.beforeStatement( statementDetails );
 					try {
 						statement.addBatch();
 					}
@@ -484,6 +507,9 @@ public class BatchImpl implements GroupedBatch {
 	}
 
 	private void clearBatchStateUntil(int batchCount) {
+		if ( skippedBatchPositions != null ) {
+			skippedBatchPositions.clear();
+		}
 		if ( staleStateMappers != null ) {
 			Arrays.fill( staleStateMappers, 0, batchCount, null );
 		}
@@ -500,26 +526,34 @@ public class BatchImpl implements GroupedBatch {
 		}
 	}
 
+	private @Nullable BitSet getSkippedPositions(PreparedStatementDetails statementDetails) {
+		return skippedBatchPositions == null ? null : skippedBatchPositions.get( statementDetails );
+	}
+
 	private void checkRowCounts(int[] rowCounts, PreparedStatementDetails statementDetails)
 			throws SQLException, HibernateException {
 		final int numberOfRowCounts = rowCounts.length;
-		if ( batchPosition != 0 && numberOfRowCounts != batchPosition ) {
+		final var skippedPositions = getSkippedPositions( statementDetails );
+		final int expectedRowCounts = batchPosition - ( skippedPositions == null ? 0 : skippedPositions.cardinality() );
+		if ( batchPosition != 0 && numberOfRowCounts != expectedRowCounts ) {
 			JDBC_LOGGER.unexpectedRowCounts(
 					statementDetails.getMutatingTableDetails().getTableName(),
-					numberOfRowCounts,
-					batchPosition
+					expectedRowCounts,
+					numberOfRowCounts
 			);
 		}
 
 		final String sql = statementDetails.getSqlString();
+		int batchIndex = -1;
 		for ( int i = 0; i < numberOfRowCounts; i++ ) {
+			batchIndex = skippedPositions == null ? i : skippedPositions.nextClearBit( batchIndex + 1 );
 			try {
 				statementDetails.getExpectation()
 						.verifyOutcome( rowCounts[i], statementDetails.getStatement(), i, sql );
 			}
 			catch ( StaleStateException staleStateException ) {
-				if ( staleStateMappers != null && staleStateMappers[i] != null ) {
-					final var mappedException = staleStateMappers[i].map( staleStateException );
+				if ( staleStateMappers != null && batchIndex < batchPosition && staleStateMappers[batchIndex] != null ) {
+					final var mappedException = staleStateMappers[batchIndex].map( staleStateException );
 					if ( mappedException != null ) {
 						throw mappedException;
 					}
