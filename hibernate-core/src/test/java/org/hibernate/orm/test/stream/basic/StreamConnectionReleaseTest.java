@@ -1,11 +1,12 @@
 package org.hibernate.orm.test.stream.basic;
 
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Stream;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.NoResultException;
 
 import org.hibernate.cfg.AvailableSettings;
 import org.hibernate.testing.orm.junit.DomainModel;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hibernate.jpa.HibernateHints.HINT_FETCH_SIZE;
 
 /// Streams must retain their JDBC resources until closed, including outside a transaction.
@@ -187,6 +189,66 @@ public class StreamConnectionReleaseTest {
 			assertThat( session.getJdbcCoordinator().getLogicalConnection().getResourceRegistry().hasRegisteredResources() )
 					.isFalse();
 			assertThat( session.getJdbcCoordinator().getLogicalConnection().isPhysicallyConnected() ).isTrue();
+		} );
+	}
+
+	@Test
+	@JiraKey( "HHH-14138" )
+	void closingOneOfTwoScrollsKeepsOtherOpen(SessionFactoryScope scope) {
+		scope.inSession( session -> {
+			final var connection = session.getJdbcCoordinator().getLogicalConnection();
+			try (var outer = session.createQuery( "from MyEntity order by id", MyEntity.class ).scroll()) {
+				assertThat( outer.next() ).isTrue();
+				assertThat( outer.get().id ).isZero();
+				try (var inner = session.createQuery( "from MyEntity order by id desc", MyEntity.class ).scroll()) {
+					assertThat( inner.next() ).isTrue();
+					assertThat( inner.get().id ).isEqualTo( 4 );
+					assertThat( session.createQuery( "select count(e) from MyEntity e", Long.class ).getSingleResult() )
+							.isEqualTo( 5L );
+					assertThat( inner.next() ).isTrue();
+					assertThat( inner.get().id ).isEqualTo( 3 );
+				}
+				assertThat( connection.getResourceRegistry().hasRegisteredResources() ).isTrue();
+				assertThat( connection.isPhysicallyConnected() ).isTrue();
+				assertThat( outer.next() ).isTrue();
+				assertThat( outer.get().id ).isEqualTo( 1 );
+			}
+			assertThat( connection.getResourceRegistry().hasRegisteredResources() ).isFalse();
+			assertThat( connection.isPhysicallyConnected() ).isFalse();
+		} );
+	}
+
+	@Test
+	@JiraKey( "HHH-14138" )
+	void transactionCompletionReleasesOpenScroll(SessionFactoryScope scope) {
+		scope.inSession( session -> {
+			final var connection = session.getJdbcCoordinator().getLogicalConnection();
+			final var transaction = session.beginTransaction();
+			try (var scroll = session.createQuery( "from MyEntity order by id", MyEntity.class ).scroll()) {
+				assertThat( scroll.next() ).isTrue();
+				assertThat( connection.getResourceRegistry().hasRegisteredResources() ).isTrue();
+				transaction.commit();
+				assertThat( connection.getResourceRegistry().hasRegisteredResources() ).isFalse();
+				assertThat( connection.isPhysicallyConnected() ).isFalse();
+			}
+		} );
+	}
+
+	@Test
+	@JiraKey( "HHH-14138" )
+	void nestedQueryWithoutResultKeepsScrollOpen(SessionFactoryScope scope) {
+		scope.inSession( session -> {
+			final var connection = session.getJdbcCoordinator().getLogicalConnection();
+			try (var scroll = session.createQuery( "from MyEntity order by id", MyEntity.class ).scroll()) {
+				assertThat( scroll.next() ).isTrue();
+				assertThatThrownBy( () -> session.createQuery(
+						"from MyEntity where id = -1", MyEntity.class ).getSingleResult() )
+						.isInstanceOf( NoResultException.class );
+				assertThat( scroll.next() ).isTrue();
+				assertThat( scroll.get().id ).isEqualTo( 1 );
+			}
+			assertThat( connection.getResourceRegistry().hasRegisteredResources() ).isFalse();
+			assertThat( connection.isPhysicallyConnected() ).isFalse();
 		} );
 	}
 
