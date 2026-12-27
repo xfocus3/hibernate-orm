@@ -12,6 +12,7 @@ import org.hibernate.engine.config.spi.ConfigurationService;
 import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment;
 import org.hibernate.testing.orm.junit.BaseUnitTest;
 import org.hibernate.testing.orm.junit.JiraKey;
+import org.hibernate.testing.orm.junit.RequiresDialect;
 import org.hibernate.tool.schema.extract.spi.DatabaseInformation;
 import org.hibernate.tool.schema.extract.spi.SequenceInformation;
 import org.hibernate.tool.schema.extract.spi.SequenceInformationExtractor;
@@ -27,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @JiraKey("HHH-14088")
 class QualifiedSequenceMetadataTest {
 	@Test
+	@RequiresDialect(H2Dialect.class)
 	void sameSequenceNameInDifferentSchemas() throws Exception {
 		try ( var registry = new StandardServiceRegistryBuilder()
 				.applySetting( AvailableSettings.DIALECT, H2Dialect.class )
