@@ -17,6 +17,8 @@ import org.hibernate.MappingException;
 import org.hibernate.action.queue.spi.bind.JdbcValueBindings;
 import org.hibernate.cache.spi.access.EntityDataAccess;
 import org.hibernate.cache.spi.access.NaturalIdDataAccess;
+import org.hibernate.dialect.Dialect;
+import org.hibernate.internal.util.StringHelper;
 import org.hibernate.mapping.Column;
 import org.hibernate.mapping.Formula;
 import org.hibernate.mapping.PersistentClass;
@@ -374,6 +376,46 @@ public class SingleTableEntityPersister extends AbstractEntityPersister {
 	@Override
 	public String getTableName(int j) {
 		return qualifiedTableNames[j];
+	}
+
+	@Override
+	protected int determineTableNumberForColumn(@Nonnull String columnName) {
+		if ( qualifiedTableNames.length == 1 ) {
+			return 0;
+		}
+
+		final var dialect = getFactory().getJdbcServices().getDialect();
+		// Keep the primary-table lookup for key columns, which may be present on multiple tables.
+		for ( var columns : keyColumnNames ) {
+			for ( String keyColumn : columns ) {
+				if ( matchesColumn( keyColumn, columnName, dialect ) ) {
+					return 0;
+				}
+			}
+		}
+
+		int tableNumber = -1;
+		for ( int i = 0; i < propertyTableNumbers.length; i++ ) {
+			for ( String propertyColumn : getPropertyColumnNames( i ) ) {
+				if ( matchesColumn( propertyColumn, columnName, dialect ) ) {
+					final int propertyTableNumber = propertyTableNumbers[i];
+					if ( tableNumber != -1 && tableNumber != propertyTableNumber ) {
+						// A bare ambiguous column cannot identify a secondary table.
+						return 0;
+					}
+					tableNumber = propertyTableNumber;
+				}
+			}
+		}
+		return tableNumber == -1 ? 0 : tableNumber;
+	}
+
+	private static boolean matchesColumn(@Nullable String mappedColumn, @Nonnull String columnName, @Nonnull Dialect dialect) {
+		return mappedColumn != null
+				&& ( mappedColumn.equals( columnName )
+						|| !StringHelper.isQuoted( mappedColumn, dialect )
+								&& !StringHelper.isQuoted( columnName, dialect )
+								&& mappedColumn.equalsIgnoreCase( columnName ) );
 	}
 
 	@Nonnull
