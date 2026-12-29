@@ -90,6 +90,7 @@ import org.hibernate.metamodel.spi.MappingMetamodelImplementor;
 import org.hibernate.persister.entity.DiscriminatorHelper;
 import org.hibernate.persister.entity.EntityNameUse;
 import org.hibernate.persister.entity.EntityPersister;
+import org.hibernate.persister.entity.JoinedSubclassEntityPersister;
 import org.hibernate.query.SemanticException;
 import org.hibernate.query.SortDirection;
 import org.hibernate.query.TupleTransformer;
@@ -5274,6 +5275,17 @@ public abstract class BaseSqmToSqlAstConverter<T extends Statement> extends Base
 			}
 			else {
 				treatedMapping = interpretationModelPart.getEntityMappingType();
+			}
+
+			// An entity-valued root expression can render the joined subclass identifier,
+			// even when the remaining predicates only require the root table.
+			if ( path instanceof SqmRoot<?>
+					&& entityValuedModelPart instanceof JoinedSubclassEntityPersister persister
+					&& resultModelPart == persister.getIdentifierMapping()
+					&& persister.getSubMappingTypes().isEmpty()
+					&& persister.getDiscriminatorMapping() != null
+					&& persister.getDiscriminatorMapping().hasPhysicalColumn() ) {
+				registerEntityNameUsage( tableGroup, EntityNameUse.EXPRESSION, persister.getEntityName() );
 			}
 
 			result = EntityValuedPathInterpretation.from(
