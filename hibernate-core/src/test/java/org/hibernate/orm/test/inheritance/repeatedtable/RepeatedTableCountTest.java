@@ -4,9 +4,8 @@ import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.testing.orm.junit.DomainModel;
 import org.hibernate.testing.orm.junit.SessionFactory;
 import org.hibernate.testing.orm.junit.SessionFactoryScope;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.DiscriminatorColumn;
@@ -27,11 +26,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 		RepeatedTableCountTest.Other.class
 })
 @SessionFactory
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RepeatedTableCountTest {
-	@BeforeAll
+	@BeforeEach
 	void setUp(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
+			session.createNativeMutationQuery( "delete from shared_count_sub" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from shared_count_other" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from shared_count_root" ).executeUpdate();
 			session.persist( new First( 1, "match-one", 0 ) );
 			session.persist( new First( 2, "other", 0 ) );
 			session.persist( new Second( 3, "match-two", 0 ) );
