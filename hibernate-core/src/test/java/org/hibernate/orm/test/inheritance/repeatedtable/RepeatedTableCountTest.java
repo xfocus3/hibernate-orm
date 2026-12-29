@@ -30,9 +30,9 @@ class RepeatedTableCountTest {
 	@BeforeEach
 	void setUp(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
-			session.createNativeMutationQuery( "delete from shared_count_sub" ).executeUpdate();
-			session.createNativeMutationQuery( "delete from shared_count_other" ).executeUpdate();
-			session.createNativeMutationQuery( "delete from shared_count_root" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from shared_count_sub where id in (1, 2, 3, 4, 5)" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from shared_count_other where id in (1, 2, 3, 4, 5)" ).executeUpdate();
+			session.createNativeMutationQuery( "delete from shared_count_root where id in (1, 2, 3, 4, 5)" ).executeUpdate();
 			session.persist( new First( 1, "match-one", 0 ) );
 			session.persist( new First( 2, "other", 0 ) );
 			session.persist( new Second( 3, "match-two", 0 ) );
