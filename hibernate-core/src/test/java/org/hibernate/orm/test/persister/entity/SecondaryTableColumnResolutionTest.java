@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.SecondaryTable;
 import jakarta.persistence.Table;
 
+import org.hibernate.annotations.Formula;
 import org.hibernate.testing.orm.junit.DomainModel;
 import org.hibernate.testing.orm.junit.Jira;
 import org.hibernate.testing.orm.junit.SessionFactory;
@@ -25,6 +26,28 @@ class SecondaryTableColumnResolutionTest {
 	}
 
 	@Test
+	void unquotedColumnCase(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
+		assertEquals( "document_details", persister.getTableNameForColumn( "DOCUMENT_DESCRIPTION" ) );
+	}
+
+	@Test
+	void quotedColumn(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
+		var identifiers = scope.getSessionFactory().getJdbcServices().getDialect().getIdentifierSupport();
+		var columnName = identifiers.openQuote() + "DetailsCode" + identifiers.closeQuote();
+		assertEquals( "document_details", persister.getTableNameForColumn( columnName ) );
+	}
+
+	@Test
+	void quotedColumnCaseMismatch(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
+		var identifiers = scope.getSessionFactory().getJdbcServices().getDialect().getIdentifierSupport();
+		var columnName = identifiers.openQuote() + "detailscode" + identifiers.closeQuote();
+		assertEquals( "document_root", persister.getTableNameForColumn( columnName ) );
+	}
+
+	@Test
 	void primaryColumn(SessionFactoryScope scope) {
 		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
 		assertEquals( "document_root", persister.getTableNameForColumn( "document_title" ) );
@@ -34,6 +57,18 @@ class SecondaryTableColumnResolutionTest {
 	void identifierColumn(SessionFactoryScope scope) {
 		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
 		assertEquals( "document_root", persister.getTableNameForColumn( "document_id" ) );
+	}
+
+	@Test
+	void ambiguousColumn(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
+		assertEquals( "document_root", persister.getTableNameForColumn( "shared_code" ) );
+	}
+
+	@Test
+	void unmappedColumn(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( Document.class );
+		assertEquals( "document_root", persister.getTableNameForColumn( "unmapped" ) );
 	}
 
 	@Entity(name = "Document")
@@ -49,5 +84,17 @@ class SecondaryTableColumnResolutionTest {
 
 		@Column(name = "document_description", table = "document_details")
 		String description;
+
+		@Column(name = "`DetailsCode`", table = "document_details")
+		String detailsCode;
+
+		@Column(name = "shared_code")
+		String rootCode;
+
+		@Column(name = "shared_code", table = "document_details")
+		String secondaryCode;
+
+		@Formula("1")
+		int computed;
 	}
 }
