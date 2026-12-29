@@ -56,6 +56,20 @@ class RepeatedTableCountTest {
 	}
 
 	@Test
+	void testCountIdentifier(SessionFactoryScope scope) {
+		scope.inTransaction( session -> assertThat( session.createQuery(
+				"select count(f.id) from CountFirst f where f.baseName like :pattern", Long.class )
+				.setParameter( "pattern", "match%" ).getSingleResult() ).isEqualTo( 1L ) );
+	}
+
+	@Test
+	void testCountDistinctEntity(SessionFactoryScope scope) {
+		scope.inTransaction( session -> assertThat( session.createQuery(
+				"select count(distinct f) from CountFirst f where f.baseName like :pattern", Long.class )
+				.setParameter( "pattern", "match%" ).getSingleResult() ).isEqualTo( 1L ) );
+	}
+
+	@Test
 	void testCountStarAndSelection(SessionFactoryScope scope) {
 		scope.inTransaction( session -> {
 			assertThat( session.createQuery( "select count(*) from CountFirst f where f.baseName like :pattern", Long.class )
