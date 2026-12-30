@@ -385,6 +385,9 @@ public class SingleTableEntityPersister extends AbstractEntityPersister {
 		}
 
 		final var dialect = getFactory().getJdbcServices().getDialect();
+		if ( matchesColumn( discriminatorColumnName, columnName, dialect ) ) {
+			return 0;
+		}
 		// Keep the primary-table lookup for key columns, which may be present on multiple tables.
 		for ( var columns : keyColumnNames ) {
 			for ( String keyColumn : columns ) {
