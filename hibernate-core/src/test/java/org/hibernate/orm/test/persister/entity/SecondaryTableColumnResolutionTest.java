@@ -1,8 +1,11 @@
 package org.hibernate.orm.test.persister.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.DiscriminatorColumn;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Inheritance;
+import jakarta.persistence.InheritanceType;
 import jakarta.persistence.SecondaryTable;
 import jakarta.persistence.Table;
 
@@ -15,7 +18,11 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@DomainModel(annotatedClasses = SecondaryTableColumnResolutionTest.Document.class)
+@DomainModel(annotatedClasses = {
+		SecondaryTableColumnResolutionTest.Document.class,
+		SecondaryTableColumnResolutionTest.DocumentKind.class,
+		SecondaryTableColumnResolutionTest.SpecialDocumentKind.class
+})
 @SessionFactory
 @Jira("https://hibernate.atlassian.net/browse/HHH-18715")
 class SecondaryTableColumnResolutionTest {
@@ -71,6 +78,24 @@ class SecondaryTableColumnResolutionTest {
 		assertEquals( "document_root", persister.getTableNameForColumn( "unmapped" ) );
 	}
 
+	@Test
+	void discriminatorColumn(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( DocumentKind.class );
+		assertEquals( "kind_root", persister.getTableNameForColumn( "shared_kind" ) );
+	}
+
+	@Test
+	void inheritedDiscriminatorColumn(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( SpecialDocumentKind.class );
+		assertEquals( "kind_root", persister.getTableNameForColumn( "shared_kind" ) );
+	}
+
+	@Test
+	void inheritedSecondaryColumn(SessionFactoryScope scope) {
+		var persister = scope.getSessionFactory().getMappingMetamodel().getEntityDescriptor( SpecialDocumentKind.class );
+		assertEquals( "kind_details", persister.getTableNameForColumn( "kind_description" ) );
+	}
+
 	@Entity(name = "Document")
 	@Table(name = "document_root")
 	@SecondaryTable(name = "document_details")
@@ -96,5 +121,25 @@ class SecondaryTableColumnResolutionTest {
 
 		@Formula("1")
 		int computed;
+	}
+
+	@Entity(name = "DocumentKind")
+	@Inheritance(strategy = InheritanceType.SINGLE_TABLE)
+	@DiscriminatorColumn(name = "shared_kind")
+	@Table(name = "kind_root")
+	@SecondaryTable(name = "kind_details")
+	static class DocumentKind {
+		@Id
+		Long id;
+
+		@Column(name = "shared_kind", table = "kind_details")
+		String secondaryKind;
+
+		@Column(name = "kind_description", table = "kind_details")
+		String description;
+	}
+
+	@Entity(name = "SpecialDocumentKind")
+	static class SpecialDocumentKind extends DocumentKind {
 	}
 }
